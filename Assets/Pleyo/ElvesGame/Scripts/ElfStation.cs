@@ -66,6 +66,8 @@ public class ElfStation
     // Claw loader
     Transform _arm, _claw, _cable, _pile;
     ElfToy _held;
+    /// <summary>Toy in the claw (loader), if any.</summary>
+    public ElfToy Held => _held;
     float _clawTime = -1f;
     Vector3 _heldFrom;
     readonly List<Transform> _sleighs = new List<Transform>(); // [0] = the one being filled, the full ones on its left
@@ -76,7 +78,7 @@ public class ElfStation
     float _sleighBaseS, _sleighFrontLocal, _sleighTopLocal;
     readonly List<float> _sleighS = new List<float>(); // current path distance of each sleigh of the row
     float _sleighSpacing;
-    int _sleighFill;
+    int _sleighFill, _sleighBonus; // bonus: golden gifts count twice on the sleigh board
     bool _onMachine;
     float _standY, _standZ, _socketFloorY = float.NaN;
     public TextMeshPro CounterLabel;
@@ -243,7 +245,61 @@ public class ElfStation
             avatar.Build(station, StandPosition(x), _memberColors[i], game.GetPlayerLetter(Members[i]), false, cap);
             Avatars.Add(avatar);
             _lights[i] = ElfArt.Prim(PrimitiveType.Sphere, lights, new Vector3(0f, i * 0.55f, 0f), Vector3.one * 0.45f, ElfArt.Grey(_memberColors[i]), "Light");
+            if (cap != null) _buttons.Add(cap.parent.gameObject);
         }
+        _lightsRoot = lights;
+        _offsets = offsets;
+        _stepColor = stepColor;
+    }
+
+    readonly List<GameObject> _buttons = new List<GameObject>();
+    Transform _lightsRoot;
+    float[] _offsets;
+    Color _stepColor;
+
+    float SlotX(int i, int n) { return _onMachine ? (i - (n - 1) * 0.5f) * 1.15f : _offsets != null && i < _offsets.Length ? _offsets[i] : (i - (n - 1) * 0.5f) * 1.7f; }
+
+    /// <summary>World position where member i of n would stand on this station (role switch: jump target).</summary>
+    public Vector3 StandWorld(int i, int n) { return Root.TransformPoint(StandPosition(SlotX(i, n))); }
+
+    /// <summary>The players of this station and their state (role switch: they move to the next station).</summary>
+    public class MemberBlock { public List<int> Members; public int[] Scores; public bool[] Active; public float[] LastSeen, LastLand; }
+
+    public MemberBlock TakeMembers()
+    {
+        return new MemberBlock { Members = new List<int>(Members), Scores = (int[])MemberScore.Clone(), Active = (bool[])_active.Clone(), LastSeen = (float[])_lastSeen.Clone(), LastLand = (float[])_lastLand.Clone() };
+    }
+
+    /// <summary>Role switch: these players now run this station (new buttons, elves, lights; scores kept).</summary>
+    public void SetMembers(MemberBlock block)
+    {
+        foreach (ElfAvatar avatar in Avatars) if (avatar.Root != null) Object.Destroy(avatar.Root.gameObject);
+        Avatars.Clear();
+        foreach (GameObject b in _buttons) if (b != null) Object.Destroy(b);
+        _buttons.Clear();
+        foreach (GameObject l in _lights) if (l != null) Object.Destroy(l);
+        Members.Clear();
+        Members.AddRange(block.Members);
+        int n = Members.Count;
+        MemberScore = block.Scores;
+        _active = block.Active;
+        _lastSeen = block.LastSeen;
+        _lastLand = block.LastLand;
+        _memberColors = new Color[n];
+        _lights = new GameObject[n];
+        for (int i = 0; i < n; i++)
+        {
+            float x = SlotX(i, n);
+            _memberColors[i] = _game.GetPlayerColor(Members[i]);
+            ElfAvatar avatar = new ElfAvatar();
+            Transform cap = AddButton(Root, x, _memberColors[i]);
+            avatar.Build(Root, StandPosition(x), _memberColors[i], _game.GetPlayerLetter(Members[i]), false, cap);
+            if (_active[i]) avatar.ShowNow();
+            Avatars.Add(avatar);
+            if (_lightsRoot != null) _lights[i] = ElfArt.Prim(PrimitiveType.Sphere, _lightsRoot, new Vector3(0f, i * 0.55f, 0f), Vector3.one * 0.45f, ElfArt.Grey(_memberColors[i]), "Light");
+            if (cap != null) _buttons.Add(cap.parent.gameObject);
+        }
+        if (_piston != null) ElfArt.SetColor(_piston.gameObject, n == 1 ? _memberColors[0] : _stepColor);
     }
 
     /// <summary>Where an elf stands: behind the belt on its button, or on top of the machine (test).</summary>
@@ -388,6 +444,9 @@ public class ElfStation
     bool CanTake(ElfToy toy, bool byBot)
     {
         if (!toy.IsMoving || toy.Ghost || (toy.HandledStations & (1 << Index)) != 0) return false;
+        // Dark Santa's box: every machine may work on it (robot toy, painted, black gift); a bot claw loads it with 25%
+        // risk per step done on it (0% untouched, 75% wrapped).
+        if (toy.IsHazard && IsLoader) return !byBot || toy.BotRoll < toy.BotLoadChance;
         int needed = Steps & ~ElfToy.LOAD;
         if (needed != 0 && (toy.Done & needed) == needed) return false;
         if (Lane < 0 || toy.Kind == Lane) return true;
@@ -486,7 +545,11 @@ public class ElfStation
         toy.Hold();
         _heldFrom = toy.Root.position;
         _clawTime = 0f;
+        // Grabbed again before the arm was back: it swings back fast from where it is (no jump).
+        _grabFromYaw = _armYaw;
+        _grabFromY = _clawY;
     }
+    float _armYaw, _clawY = -1.2f, _grabFromYaw, _grabFromY = -1.2f;
 
     /// <summary>0-0.18 s down onto the toy, 0.18-0.4 up, 0.4-0.8 turn to the sleigh, drop, 0.8-1.2 back.</summary>
     void TickClaw(float deltaTime)
@@ -497,7 +560,12 @@ public class ElfStation
         {
             _clawTime += deltaTime;
             float t = _clawTime;
-            if (t < 0.18f) y = Mathf.Lerp(restY, grabY, t / 0.18f);
+            if (t < 0.18f)
+            {
+                float k = t / 0.18f;
+                y = Mathf.Lerp(_grabFromY, grabY, k);
+                yaw = Mathf.Lerp(_grabFromYaw, 0f, Mathf.SmoothStep(0f, 1f, k));
+            }
             else if (t < 0.4f) y = Mathf.Lerp(grabY, restY, (t - 0.18f) / 0.22f);
             else if (t < 0.8f) { yaw = Mathf.SmoothStep(0f, CLAW_SLEIGH_YAW, (t - 0.4f) / 0.4f); y = restY; }
             else if (t < 1.2f) yaw = Mathf.SmoothStep(CLAW_SLEIGH_YAW, 0f, (t - 0.8f) / 0.4f);
@@ -509,6 +577,8 @@ public class ElfStation
                 if (t >= 0.8f) Drop();
             }
         }
+        _armYaw = yaw;
+        _clawY = y;
         _arm.localRotation = Quaternion.Euler(0f, yaw, 0f);
         _claw.localPosition = new Vector3(0f, y, _claw.localPosition.z);
         if (_cable != null)
@@ -519,6 +589,13 @@ public class ElfStation
     }
 
 
+
+    /// <summary>The vacuum emptied this sleigh: its count back to 0 (and the fill, if it is the one under the claw).</summary>
+    public void EmptySleigh(Transform sleigh)
+    {
+        if (sleigh == Sleigh) { _sleighFill = 0; _sleighBonus = 0; }
+        if (_sleighCounts.TryGetValue(sleigh, out TMPro.TextMeshProUGUI count) && count != null) count.text = "0";
+    }
     /// <summary>End of the game (1-screen ceremony): the sleighs leave the station (hidden with it) and stay in the
     /// scene, full of gifts.</summary>
     public void KeepSleighs(Transform parent)
@@ -538,8 +615,9 @@ public class ElfStation
         if (_game.ThrowToPile(toy)) return; // several screens: thrown onto the gift pile in the middle of the hall
         int k = _sleighFill++;
         toy.Park(_pile, new Vector3(((k % 4) - 1.5f) * 0.7f, (k / 8) * 0.55f, ((k / 4) % 2 - 0.5f) * 0.7f));
-        _game.LoadToy(toy);
-        if (_sleighCounts.TryGetValue(Sleigh, out TMPro.TextMeshProUGUI count) && count != null) count.text = _sleighFill.ToString();
+        _game.LoadToy(toy, this, Sleigh);
+        if (toy.IsGolden && toy.Finished) _sleighBonus++;
+        if (_sleighCounts.TryGetValue(Sleigh, out TMPro.TextMeshProUGUI count) && count != null) count.text = (_sleighFill + _sleighBonus).ToString();
         if (_sleighFill >= SLEIGH_CAPACITY) NextSleigh();
     }
 
@@ -590,7 +668,7 @@ public class ElfStation
         Sleigh = s;
         Transform pile = s.Find("Pile");
         _pile = pile != null ? pile : s;
-        _sleighFill = 0;
+        _sleighFill = 0; _sleighBonus = 0;
         if (CounterLabel != null)
         {
             Transform counter = s.Find("Counter");

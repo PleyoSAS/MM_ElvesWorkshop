@@ -20,7 +20,7 @@ public static class ElfArt
     static MaterialPropertyBlock _block;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { _materials.Clear(); _baseMaterial = null; Assets = null; _block = null; _toyMaterials.Clear(); _readable.Clear(); }
+    static void ResetStatics() { _materials.Clear(); _baseMaterial = null; Assets = null; _block = null; _toyMaterials.Clear(); _readable.Clear(); _trailMaterial = null; _smokeMaterial = null; }
 
     public static Material Mat(Color color)
     {
@@ -36,6 +36,70 @@ public static class ElfArt
         material = new Material(_baseMaterial) { color = color };
         _materials[color] = material;
         return material;
+    }
+
+    /// <summary>Trail fading from start to end color (unlit particles material, alpha blended).</summary>
+    public static TrailRenderer Trail(GameObject go, float width, float time, Color start, Color end)
+    {
+        TrailRenderer trail = go.AddComponent<TrailRenderer>();
+        trail.time = time;
+        trail.startWidth = width;
+        trail.endWidth = 0f;
+        trail.minVertexDistance = 0.05f;
+        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        trail.receiveShadows = false;
+        trail.sharedMaterial = TrailMaterial();
+        trail.colorGradient = new Gradient
+        {
+            colorKeys = new[] { new GradientColorKey(start, 0f), new GradientColorKey(end, 1f) },
+            alphaKeys = new[] { new GradientAlphaKey(start.a, 0f), new GradientAlphaKey(0f, 1f) }
+        };
+        return trail;
+    }
+
+    /// <summary>Unlit, alpha-blended, white (tinted by the vertex / particle color).</summary>
+    public static Material TrailMaterial()
+    {
+        if (_trailMaterial == null)
+        {
+            Shader unlit = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (unlit == null) _trailMaterial = Transparent(Mat(Color.white)); // shader stripped from the build
+            else
+            {
+                _trailMaterial = new Material(unlit);
+                _trailMaterial.SetColor("_BaseColor", Color.white);
+                _trailMaterial.SetFloat("_Surface", 1f);
+                _trailMaterial.SetFloat("_Blend", 0f);
+                _trailMaterial.SetOverrideTag("RenderType", "Transparent");
+                _trailMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                _trailMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                _trailMaterial.SetInt("_ZWrite", 0);
+                _trailMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _trailMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+        }
+        return _trailMaterial;
+    }
+    static Material _trailMaterial, _smokeMaterial;
+
+    /// <summary>Soft round puff, alpha blended (dark smoke, soot, embers: the particle color tints it).</summary>
+    public static Material SmokeMaterial()
+    {
+        if (_smokeMaterial != null) return _smokeMaterial;
+        const int SIZE = 64;
+        Texture2D tex = new Texture2D(SIZE, SIZE, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < SIZE; y++)
+            for (int x = 0; x < SIZE; x++)
+            {
+                float d = new Vector2(x - SIZE * 0.5f + 0.5f, y - SIZE * 0.5f + 0.5f).magnitude / (SIZE * 0.5f);
+                float n = Mathf.PerlinNoise(x * 0.15f, y * 0.15f);
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01((1f - d) * 1.6f) * Mathf.Lerp(0.6f, 1f, n)));
+            }
+        tex.Apply();
+        _smokeMaterial = new Material(TrailMaterial()) { name = "Smoke" };
+        _smokeMaterial.SetTexture("_BaseMap", tex);
+        if (_smokeMaterial.HasProperty("_MainTex")) _smokeMaterial.SetTexture("_MainTex", tex);
+        return _smokeMaterial;
     }
 
     public static GameObject Prim(PrimitiveType type, Transform parent, Vector3 localPosition, Vector3 scale, Color color, string name = null)

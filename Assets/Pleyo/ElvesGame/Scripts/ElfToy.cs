@@ -43,7 +43,7 @@ public class ElfToy
     GameObject _ownerRing;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Glowing.Clear(); GhostMaterials.Clear(); _block = null; Jolt = 0f; }
+    static void ResetStatics() { Glowing.Clear(); GhostMaterials.Clear(); ByRoot.Clear(); _block = null; Jolt = 0f; }
 
     public void Init(Transform parent, float x, float beltY, int kind)
     {
@@ -84,6 +84,7 @@ public class ElfToy
         foreach (Renderer r in Root.GetComponentsInChildren<Renderer>(true))
             if (r.GetComponent<TMP_Text>() == null) all.Add(r);
         _all = all.ToArray();
+        ByRoot[Root] = this;
         Refresh();
     }
 
@@ -135,7 +136,7 @@ public class ElfToy
         if (playerColor != null)
         {
             if ((added & PAINT) != 0) _paintColor = playerColor;
-            if ((added & WRAP) != 0) _wrapColor = playerColor;
+            if ((added & WRAP) != 0 && !IsHazard) _wrapColor = playerColor; // the hazard stays black
         }
         Refresh();
         if (added != 0 && !Ghost) ElfArt.Sparkle(Root.position + Vector3.up * SIZE * 0.6f, ElfArt.StepColors[ElfStation.FirstStep(added)]);
@@ -227,7 +228,223 @@ public class ElfToy
     }
 
     /// <summary>Taken off the belt (claw); its position is then driven by the claw.</summary>
+
+    /// <summary>Toy of a root (parked gifts in a sleigh: the vacuum finds them).</summary>
+    public static readonly Dictionary<Transform, ElfToy> ByRoot = new Dictionary<Transform, ElfToy>();
+
+    /// <summary>Dark Santa's box: the players avoid loading it. Every machine may work on it; a bot claw
+    /// loads it with 25% risk per step done on it (BotRoll < BotLoadChance). Carved = a black sitting robot toy with a red
+    /// light, painted = the robot in the player color, wrapped = black gift; a dark aura marks it at every stage.</summary>
+    public bool IsHazard { get; private set; }
+    public float BotRoll;
+    public float BotLoadChance { get { int n = 0; for (int b = CARVE; b <= WRAP; b <<= 1) if ((Done & b) != 0) n++; return 0.25f * n; } }
+    GameObject _robot;
+    Renderer[] _robotBody;
+    public bool Finished => !IsHazard && !Unfinished && (Done & (CARVE | PAINT | WRAP)) == (CARVE | PAINT | WRAP);
+
+    /// <summary>Turns this toy into the hazard box: the raw block becomes the box model, the gift is wrapped in black.</summary>
+    public void MakeHazard(GameObject boxPrefab)
+    {
+        IsHazard = true;
+        BotRoll = Random.value;
+        _wrapColor = new Color(0.07f, 0.07f, 0.09f);
+        if (boxPrefab != null)
+        {
+            Quaternion facing = Root.rotation;
+            Root.rotation = Quaternion.identity;
+            for (int i = _raw.transform.childCount - 1; i >= 0; i--) Object.DestroyImmediate(_raw.transform.GetChild(i).gameObject);
+            ElfArt.Fit(boxPrefab, _raw.transform, BoxSize, true); // as wide as the raw boxes
+            Root.rotation = facing;
+            // The box's own LED is replaced by the beacon (same one on every stage).
+            foreach (Transform part in _raw.GetComponentsInChildren<Transform>(true))
+                if (part.name == "Led" || part.name == "LedBase" || part.name == "Antenna" || part.name == "LedLight") part.gameObject.SetActive(false);
+            foreach (ElfBlinkLed old in _raw.GetComponentsInChildren<ElfBlinkLed>(true)) old.enabled = false;
+        }
+        BuildRobot();
+        BuildBeacon();
+        AddAura();
+        _rawRenderers = _raw.GetComponentsInChildren<Renderer>(true);
+        _rawOpaque = new Material[_rawRenderers.Length][];
+        for (int i = 0; i < _rawRenderers.Length; i++) _rawOpaque[i] = _rawRenderers[i].sharedMaterials;
+        List<Renderer> all = new List<Renderer>();
+        foreach (Renderer r in Root.GetComponentsInChildren<Renderer>(true))
+            if (r.GetComponent<TMP_Text>() == null) all.Add(r);
+        _all = all.ToArray();
+        Refresh();
+    }
+
+    /// <summary>Santa's special gift: a golden box with a halo of light and golden stars, kept at every stage and in the
+    /// sleigh; wrapped in gold; counts as 2 gifts once finished.</summary>
+    public bool IsGolden { get; private set; }
+    static readonly Color Gold = new Color(0.78f, 0.55f, 0.14f); // deep gold: the station / player lights already make it shine
+
+    public void MakeGolden()
+    {
+        IsGolden = true;
+        _wrapColor = Gold;
+        Material gold = new Material(ElfArt.Mat(Gold)) { name = "Golden" };
+        gold.SetFloat("_Metallic", 0.45f);
+        gold.SetFloat("_Smoothness", 0.45f);
+        for (int i = 0; i < _rawRenderers.Length; i++)
+        {
+            Material[] mats = new Material[_rawOpaque[i].Length];
+            for (int m = 0; m < mats.Length; m++) mats[m] = gold;
+            _rawOpaque[i] = mats;
+        }
+        // Halo: warm light around it.
+        Light halo = new GameObject("GoldHalo").AddComponent<Light>();
+        halo.transform.SetParent(Root, false);
+        halo.transform.localPosition = new Vector3(0f, SIZE * 0.6f, -0.4f);
+        halo.type = LightType.Point;
+        halo.color = new Color(1f, 0.82f, 0.4f);
+        halo.range = 2.6f;
+        halo.intensity = 3.5f;
+        halo.shadows = LightShadows.None;
+        // Golden stars twinkling around it (local: they stay with it in the claw and in the sleigh).
+        GameObject go = new GameObject("GoldStars");
+        go.transform.SetParent(Root, false);
+        go.transform.localPosition = new Vector3(0f, SIZE * 0.5f, 0f);
+        ParticleSystem ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        ParticleSystem.MainModule main = ps.main;
+        main.loop = true;
+        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.1f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.1f, 0.4f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.18f, 0.38f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.85f, 0.3f), new Color(1f, 0.97f, 0.75f));
+        main.gravityModifier = -0.05f;
+        ParticleSystem.EmissionModule emission = ps.emission;
+        emission.rateOverTime = 12f;
+        ParticleSystem.ShapeModule shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = SIZE * 0.6f;
+        ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
+        col.enabled = true;
+        col.color = new Gradient { colorKeys = new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) }, alphaKeys = new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.3f), new GradientAlphaKey(0f, 1f) } };
+        ParticleSystemRenderer sparkle = ElfArt.Assets != null && ElfArt.Assets.SparklePrefab != null ? ElfArt.Assets.SparklePrefab.GetComponentInChildren<ParticleSystemRenderer>() : null;
+        if (sparkle != null) go.GetComponent<ParticleSystemRenderer>().sharedMaterial = sparkle.sharedMaterial;
+        ps.Play();
+        List<Renderer> all = new List<Renderer>();
+        foreach (Renderer r in Root.GetComponentsInChildren<Renderer>(true))
+            if (r.GetComponent<TMP_Text>() == null && !(r is ParticleSystemRenderer)) all.Add(r);
+        _all = all.ToArray();
+        Refresh();
+    }
+
+    /// <summary>Carved stage of the hazard: a sitting robot toy (black, red eyes and antenna light), as big as a box.</summary>
+    void BuildRobot()
+    {
+        float k = BoxSize / 0.9f;
+        _robot = new GameObject("Robot");
+        _robot.transform.SetParent(Root, false);
+        _robot.transform.localRotation = Quaternion.identity;
+        Color black = new Color(0.08f, 0.08f, 0.1f), joint = new Color(0.25f, 0.26f, 0.3f);
+        Material red = new Material(ElfArt.Mat(new Color(0.8f, 0.05f, 0.05f)));
+        red.EnableKeyword("_EMISSION");
+        red.SetColor("_EmissionColor", new Color(3f, 0.1f, 0.05f));
+        Transform t = _robot.transform;
+        List<Renderer> body = new List<Renderer>();
+        System.Func<PrimitiveType, Vector3, Vector3, Color, string, Renderer> part = (type, pos, scale, c, n) =>
+            ElfArt.Prim(type, t, pos * k, scale * k, c, n).GetComponent<Renderer>();
+        body.Add(part(PrimitiveType.Cube, new Vector3(0f, 0.36f, 0.05f), new Vector3(0.46f, 0.42f, 0.34f), black, "Body"));
+        body.Add(part(PrimitiveType.Cube, new Vector3(0f, 0.74f, 0.04f), new Vector3(0.42f, 0.32f, 0.34f), black, "Head"));
+        body.Add(part(PrimitiveType.Cube, new Vector3(-0.13f, 0.1f, -0.2f), new Vector3(0.14f, 0.13f, 0.42f), black, "LegL"));
+        body.Add(part(PrimitiveType.Cube, new Vector3(0.13f, 0.1f, -0.2f), new Vector3(0.14f, 0.13f, 0.42f), black, "LegR"));
+        body.Add(part(PrimitiveType.Cube, new Vector3(-0.29f, 0.36f, -0.04f), new Vector3(0.1f, 0.34f, 0.12f), black, "ArmL"));
+        body.Add(part(PrimitiveType.Cube, new Vector3(0.29f, 0.36f, -0.04f), new Vector3(0.1f, 0.34f, 0.12f), black, "ArmR"));
+        foreach (float x in new[] { -0.09f, 0.09f })
+            part(PrimitiveType.Cube, new Vector3(x, 0.76f, -0.13f), new Vector3(0.08f, 0.06f, 0.02f), Color.white, "Eye").sharedMaterial = red;
+        _robotBody = body.ToArray();
+        _robot.SetActive(false);
+    }
+
+    /// <summary>Antenna with a big red LED and a strong blinking light, on top of the hazard at every stage.</summary>
+    public ElfBlinkLed Beacon { get; private set; }
+    Transform _beacon;
+
+    void BuildBeacon()
+    {
+        _beacon = new GameObject("Beacon").transform;
+        _beacon.SetParent(Root, false);
+        float k = BoxSize;
+        ElfArt.Prim(PrimitiveType.Cylinder, _beacon, new Vector3(0f, 0.2f * k, 0f), new Vector3(0.05f, 0.2f, 0.05f) * k, new Color(0.2f, 0.2f, 0.24f), "Antenna");
+        ElfArt.Prim(PrimitiveType.Cylinder, _beacon, new Vector3(0f, 0.02f * k, 0f), new Vector3(0.22f, 0.02f, 0.22f) * k, new Color(0.12f, 0.12f, 0.15f), "AntennaBase");
+        Material red = new Material(ElfArt.Mat(new Color(0.9f, 0.05f, 0.04f)));
+        red.EnableKeyword("_EMISSION");
+        Renderer led = ElfArt.Prim(PrimitiveType.Sphere, _beacon, new Vector3(0f, 0.55f * k, 0f), Vector3.one * 0.42f * k, Color.white, "BigLed").GetComponent<Renderer>();
+        led.sharedMaterial = red;
+        Light light = new GameObject("BeaconLight").AddComponent<Light>();
+        light.transform.SetParent(_beacon, false);
+        light.transform.localPosition = new Vector3(0f, 0.75f * k, 0f);
+        light.type = LightType.Point;
+        light.color = new Color(1f, 0.08f, 0.04f);
+        light.range = 8f;
+        light.intensity = 60f;
+        light.shadows = LightShadows.None;
+        Beacon = _beacon.gameObject.AddComponent<ElfBlinkLed>();
+        Beacon.Led = led;
+        Beacon.Light = light;
+        Beacon.Color = new Color(10f, 0.3f, 0.15f);
+        Beacon.Rate = 2.5f;
+        // ElfBlinkLed reads the light intensity in Awake (already run): set it again.
+        Beacon.SetIntensity(light.intensity);
+    }
+
+    /// <summary>LED and light off for good (Dark Santa's event is over).</summary>
+    public void StopBeacon()
+    {
+        if (Beacon == null) return;
+        Beacon.enabled = false;
+        if (Beacon.Light != null) Beacon.Light.enabled = false;
+        if (Beacon.Led != null) Beacon.Led.SetPropertyBlock(null);
+        if (Beacon.Led != null) Beacon.Led.sharedMaterial = ElfArt.Mat(new Color(0.35f, 0.05f, 0.05f));
+    }
+
+    /// <summary>The beacon sits on top of the stage shown (box, robot or gift).</summary>
+    void PlaceBeacon()
+    {
+        if (_beacon == null) return;
+        GameObject stage = (Done & WRAP) != 0 ? _gift : (Done & CARVE) != 0 ? _robot : _raw;
+        if (stage == null) return;
+        Bounds b = ElfArt.GetBounds(stage);
+        Vector3 top = Root.InverseTransformPoint(new Vector3(b.center.x, b.max.y, b.center.z));
+        _beacon.localPosition = new Vector3(0f, top.y - 0.02f, 0f);
+    }
+
+    /// <summary>Dark aura around the hazard at every stage (purple / black motes): tells it from the other toys.</summary>
+    void AddAura()
+    {
+        GameObject go = new GameObject("Aura");
+        go.transform.SetParent(Root, false);
+        go.transform.localPosition = new Vector3(0f, SIZE * 0.5f, 0f);
+        ParticleSystem ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        ParticleSystem.MainModule main = ps.main;
+        main.loop = true;
+        main.startLifetime = 0.9f;
+        main.startSpeed = 0.25f;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.26f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.35f, 1f, 0.25f, 0.9f), new Color(0.03f, 0.12f, 0.02f, 0.9f));
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.gravityModifier = -0.15f;
+        ParticleSystem.EmissionModule emission = ps.emission;
+        emission.rateOverTime = 16f;
+        ParticleSystem.ShapeModule shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = SIZE * 0.55f;
+        ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
+        col.enabled = true;
+        col.color = new Gradient { colorKeys = new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) }, alphaKeys = new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0f, 1f) } };
+        ParticleSystemRenderer renderer = go.GetComponent<ParticleSystemRenderer>();
+        ParticleSystemRenderer sparkle = ElfArt.Assets != null && ElfArt.Assets.SparklePrefab != null ? ElfArt.Assets.SparklePrefab.GetComponentInChildren<ParticleSystemRenderer>() : null;
+        if (sparkle != null) renderer.sharedMaterial = sparkle.sharedMaterial;
+        ps.Play();
+    }
     public void Hold() { _state = 1; SetOwner(null); }
+
+    /// <summary>Back on the belt at distance X (moved by the belt again).</summary>
+    public void Release(float beltY) { _state = 0; PlaceOnBelt(beltY); }
 
     /// <summary>Drops in the sleigh pile (static from then on).</summary>
     public void Park(Transform pile, Vector3 localPosition, bool aligned = false)
@@ -268,6 +485,14 @@ public class ElfToy
     void PlaceOnBelt(float beltY)
     {
         Pose p = ElfPath.At(X);
+        if (IsHazard)
+        {
+            // Dark Santa's box hops on the belt (squashes when it lands) so it is seen.
+            float h = Mathf.Abs(Mathf.Sin(Time.time * 4.4f + X));
+            float squash = Mathf.Pow(1f - h, 6f);
+            Root.localScale = new Vector3(1f + 0.12f * squash, 1f - 0.18f * squash, 1f + 0.12f * squash);
+            beltY += h * 0.45f;
+        }
         if (Jolt <= 0f) { Root.SetPositionAndRotation(p.position + p.rotation * new Vector3(0f, beltY, 0f), p.rotation); return; }
         // Shaken belt: little hops, sway and wobble (never off the belt).
         float t = Time.time;
@@ -276,14 +501,21 @@ public class ElfToy
         Root.SetPositionAndRotation(p.position + p.rotation * (new Vector3(0f, beltY, 0f) + shake), p.rotation * wobble);
     }
 
-    public void Destroy() { if (Root != null) Object.Destroy(Root.gameObject); }
+    public void Destroy() { if (Root != null) { ByRoot.Remove(Root); Object.Destroy(Root.gameObject); } }
 
     void Refresh()
     {
         bool wrapped = (Done & WRAP) != 0;
         bool carved = (Done & CARVE) != 0;
         _raw.SetActive(!wrapped && !carved);
-        _carved.SetActive(!wrapped && carved);
+        _carved.SetActive(!wrapped && carved && !IsHazard);
+        if (_robot != null)
+        {
+            // Hazard: carved = the robot (black), painted = robot in the painter's color.
+            _robot.SetActive(!wrapped && carved);
+            Color robotColor = (Done & PAINT) != 0 ? (_paintColor ?? new Color(0.3f, 0.85f, 0.25f)) : new Color(0.08f, 0.08f, 0.1f);
+            foreach (Renderer r in _robotBody) r.sharedMaterial = ElfArt.Mat(robotColor);
+        }
         _gift.SetActive(wrapped);
         // Stage size (ElfGame > Toys): carved, painted (same model), gift.
         _carved.transform.localScale = _carvedBase * ((Done & PAINT) != 0 ? PaintedScale : CarvedScale);
@@ -295,7 +527,13 @@ public class ElfToy
         for (int i = 0; i < _giftRenderers.Length; i++)
             SetMaterials(_giftRenderers[i], _giftSource[i], null, _giftMain, _wrapColor);
         for (int i = 0; i < _rawRenderers.Length; i++) _rawRenderers[i].sharedMaterials = _rawOpaque[i];
+        // Hazard painted before being carved: the box itself takes the painter's color.
+        if (IsHazard && (Done & PAINT) != 0 && !carved)
+            for (int i = 0; i < _rawRenderers.Length; i++)
+                if (_rawRenderers[i].name == "Body" || _rawRenderers[i].name == "Panel")
+                    _rawRenderers[i].sharedMaterial = ElfArt.Mat(_rawRenderers[i].name == "Body" ? (_paintColor ?? new Color(0.3f, 0.85f, 0.25f)) : Color.Lerp(_paintColor ?? new Color(0.3f, 0.85f, 0.25f), Color.white, 0.35f));
         if (Ghost) ApplyGhostMaterials();
+        PlaceBeacon();
         _mark.gameObject.SetActive(Unfinished);
         UpdateBlocks();
     }

@@ -64,109 +64,163 @@ public class ElfHud : MonoBehaviour
     }
 
     #region Tutorial
+    // Compact card at the top of the screen (the machines stay visible under it): red ribbon title + player tiles on
+    // one row, candy-cane time gauge, then two small panels (toy stages on a moving belt; finished gift vs unfinished /
+    // traps crossed out). Where to jump is shown in the world (ElfGameTutorialCue: halo + letter on each button).
+    const float TUTO_W = 1240f, TUTO_H = 270f, TUTO_GAUGE_W = 1180f, TUTO_TILE = 74f, TUTO_TILE_GAP = 28f;
+    static readonly Color RibbonRed = new Color32(0xC8, 0x10, 0x2E, 255);
+    static readonly Color CheckGreen = new Color32(0x22, 0xC5, 0x5E, 255);
+    static readonly Color CrossRed = new Color32(0xEF, 0x44, 0x44, 255);
+    static Texture2D _candyTexture, _beltTexture;
     GameObject _tutorial;
-    Image _tutorialGauge;
+    RectTransform _tutorialGauge;
+    RawImage _tutorialCandy, _tutorialBelt;
     Image[] _chips;
+    GameObject[] _chipChecks;
     Color[] _chipColors;
-    TextMeshProUGUI[] _chipLabels;
     float[] _pulse;
-    RectTransform _tutMachine, _tutGift;
+    RectTransform _tutGift;
     readonly System.Collections.Generic.List<RectTransform> _tutSteps = new System.Collections.Generic.List<RectTransform>();
 
     /// <summary>The player's tile bounces (he just jumped).</summary>
     public void PulseTile(int i) { if (_pulse != null && i < _pulse.Length) _pulse[i] = 1f; }
 
-    /// <summary>Tutorial card (one page, MM style): "Jump once to join!" with a time gauge, one tile per player of
-    /// this screen (grey "Jump!" until the player jumped, then his color "Ready!"), and three illustrated panels: the
-    /// machine with an elf on its button over a toy, the toy stages (box > carved > painted > gift), the unfinished
-    /// gift. Pictures: ElfIcons (null: panel without picture).</summary>
-    public void BuildTutorial(string[] letters, Color[] colors, Sprite machine, Sprite[] steps)
+    /// <summary>Tutorial card (compact, top of the screen): "Jump once to join!" ribbon and one tile per player of this
+    /// screen (grey until the player jumped, then his color with a green check), a candy-cane time gauge, the toy stages
+    /// on a belt, and the gifts not to load crossed out next to a finished one. Pictures: ElfIcons.</summary>
+    public void BuildTutorial(string[] letters, Color[] colors, Sprite[] steps, Sprite[] traps = null)
     {
         ElfAssets a = ElfArt.Assets;
-        _tutorial = CardBox(transform, "Tutorial", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1560f, 800f));
+        _tutorial = CardBox(transform, "Tutorial", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -16f), new Vector2(TUTO_W, TUTO_H));
         _tutorial.transform.SetSiblingIndex(_white.transform.GetSiblingIndex());
         Transform card = _tutorial.transform;
-        TextMeshProUGUI title = Text(card, "Title", 70f, TextAlignmentOptions.Center, ElfArt.Ink);
-        Place(title.rectTransform, new Vector2(0f, 345f), new Vector2(1400f, 90f));
-        title.text = ElfLoc.Get("TUTO_JOIN");
-        title.enableAutoSizing = true;
-        title.fontSizeMin = 36f;
-        title.fontSizeMax = 70f;
+        float top = TUTO_H * 0.5f, left = -TUTO_W * 0.5f, right = TUTO_W * 0.5f;
 
-        // Time gauge under the title.
-        Image back = Child(card, "GaugeBack", new Vector2(620f, 22f), WhiteSprite(), new Color32(0xE2, 0xE8, 0xF0, 255));
-        Place((RectTransform)back.transform, new Vector2(0f, 285f), new Vector2(620f, 22f));
-        _tutorialGauge = Child(back.transform, "Gauge", new Vector2(620f, 22f), WhiteSprite(), ElfArt.HudGold);
-        _tutorialGauge.type = Image.Type.Filled;
-        _tutorialGauge.fillMethod = Image.FillMethod.Horizontal;
-
-        // Player tiles.
+        // Player tiles, right of the title row.
         int n = letters.Length;
         _chips = new Image[n];
+        _chipChecks = new GameObject[n];
         _chipColors = colors;
-        _chipLabels = new TextMeshProUGUI[n];
         _pulse = new float[n];
+        float rowY = top - 22f - 37f;
         for (int i = 0; i < n; i++)
         {
-            float x = (i - (n - 1) * 0.5f) * 190f;
-            Image tile = Child(card, "Tile" + letters[i], new Vector2(128f, 128f), a != null ? a.Rounded : null, Color.grey);
-            if (a != null && a.Rounded != null) { tile.type = Image.Type.Sliced; tile.pixelsPerUnitMultiplier = 1.6f; }
-            Place((RectTransform)tile.transform, new Vector2(x, 175f), new Vector2(128f, 128f));
-            TextMeshProUGUI letter = Text(tile.transform, "Letter", 78f, TextAlignmentOptions.Center, Color.white);
+            float x = right - 28f - TUTO_TILE * 0.5f - (n - 1 - i) * (TUTO_TILE + TUTO_TILE_GAP);
+            Image tile = Rounded(card, "Tile" + letters[i], Color.grey, 3f);
+            Place((RectTransform)tile.transform, new Vector2(x, rowY), new Vector2(TUTO_TILE, TUTO_TILE));
+            TextMeshProUGUI letter = Text(tile.transform, "Letter", 46f, TextAlignmentOptions.Center, Color.white);
             if (a != null && a.FontBlackOutline != null) letter.fontSharedMaterial = a.FontBlackOutline;
             letter.text = letters[i];
             _chips[i] = tile;
-            _chipLabels[i] = Text(card, "State" + letters[i], 30f, TextAlignmentOptions.Center, new Color32(0x94, 0xA3, 0xB8, 255));
-            Place(_chipLabels[i].rectTransform, new Vector2(x, 88f), new Vector2(190f, 40f));
+            _chipChecks[i] = CheckBadge(tile.transform, new Vector2(TUTO_TILE * 0.5f - 4f, -TUTO_TILE * 0.5f + 4f), 34f);
+            _chipChecks[i].SetActive(false);
         }
 
-        // Illustrated panels.
-        string[] captions = { ElfLoc.Get("TUTO_2"), ElfLoc.Get("TUTO_STEPS"), ElfLoc.Get("TUTO_3") };
-        for (int p = 0; p < 3; p++)
+        // Title in a red ribbon, centred on the card (pushed left only if it would reach the tiles).
+        float tilesLeft = right - 28f - n * TUTO_TILE - (n - 1) * TUTO_TILE_GAP;
+        float ribbonW = Mathf.Min(720f, tilesLeft - 30f - (left + 28f));
+        Image ribbon = Rounded(card, "Ribbon", RibbonRed, 2.4f);
+        Place((RectTransform)ribbon.transform, new Vector2(left + 28f + ribbonW * 0.5f, rowY), new Vector2(ribbonW, 76f));
+        Image ribbonShade = Rounded(ribbon.transform, "Shade", new Color(0f, 0f, 0f, 0.18f), 4f);
+        Place((RectTransform)ribbonShade.transform, new Vector2(0f, -32f), new Vector2(ribbonW - 16f, 10f));
+        TextMeshProUGUI title = Text(ribbon.transform, "Title", 42f, TextAlignmentOptions.Center, Color.white);
+        title.rectTransform.offsetMin = new Vector2(20f, 6f);
+        title.rectTransform.offsetMax = new Vector2(-20f, -6f);
+        title.text = ElfLoc.Get("TUTO_JOIN");
+        title.enableAutoSizing = true;
+        title.fontSizeMin = 24f;
+        title.fontSizeMax = 42f;
+        // The ribbon hugs its title.
+        ribbonW = Mathf.Min(ribbonW, title.GetPreferredValues(title.text, 10000f, 76f).x + 70f);
+        float ribbonX = Mathf.Max(left + 28f + ribbonW * 0.5f, Mathf.Min(0f, tilesLeft - 30f - ribbonW * 0.5f));
+        Place((RectTransform)ribbon.transform, new Vector2(ribbonX, rowY), new Vector2(ribbonW, 76f));
+        Place((RectTransform)ribbonShade.transform, new Vector2(0f, -32f), new Vector2(ribbonW - 16f, 10f));
+
+        // Candy-cane time gauge under the row (stripes scroll).
+        float gaugeY = rowY - 37f - 22f;
+        Image back = Rounded(card, "GaugeBack", new Color32(0xE2, 0xE8, 0xF0, 255), 3f);
+        Place((RectTransform)back.transform, new Vector2(0f, gaugeY), new Vector2(TUTO_GAUGE_W, 18f));
+        _tutorialCandy = new GameObject("Gauge", typeof(RectTransform)).AddComponent<RawImage>();
+        _tutorialCandy.transform.SetParent(back.transform, false);
+        _tutorialCandy.texture = Stripes(ref _candyTexture, new Color32(0xE1, 0x1D, 0x48, 255), Color.white, true);
+        _tutorialCandy.raycastTarget = false;
+        _tutorialGauge = _tutorialCandy.rectTransform;
+        _tutorialGauge.anchorMin = new Vector2(0f, 0f);
+        _tutorialGauge.anchorMax = new Vector2(0f, 1f);
+        _tutorialGauge.pivot = new Vector2(0f, 0.5f);
+        _tutorialGauge.anchoredPosition = Vector2.zero;
+        _tutorialGauge.sizeDelta = new Vector2(TUTO_GAUGE_W, 0f);
+
+        // Two panels.
+        float panelH = 124f, panelY = gaugeY - 9f - 14f - panelH * 0.5f, panelW = (TUTO_GAUGE_W - 20f) * 0.5f;
+        Image stepsPanel = Rounded(card, "StepsPanel", ElfIcons.Panel, 0.8f);
+        Place((RectTransform)stepsPanel.transform, new Vector2(-(panelW + 20f) * 0.5f, panelY), new Vector2(panelW, panelH));
+        Image giftsPanel = Rounded(card, "GiftsPanel", ElfIcons.Panel, 0.8f);
+        Place((RectTransform)giftsPanel.transform, new Vector2((panelW + 20f) * 0.5f, panelY), new Vector2(panelW, panelH));
+        const float icon = 70f, captionW = 150f;
+        float iconsCentre = -captionW * 0.5f;
+
+        // Toy stages on a moving belt (the stages light up one after the other).
+        if (steps != null)
         {
-            Image panel = Child(card, "Panel" + p, new Vector2(480f, 420f), a != null ? a.Rounded : null, ElfIcons.Panel);
-            if (a != null && a.Rounded != null) { panel.type = Image.Type.Sliced; panel.pixelsPerUnitMultiplier = 0.6f; }
-            Place((RectTransform)panel.transform, new Vector2((p - 1) * 505f, -165f), new Vector2(480f, 420f));
-            Transform pt = panel.transform;
-            if (p == 0 && machine != null)
+            int count = steps.Length;
+            float spacing = icon + 26f, x0 = iconsCentre - (count - 1) * spacing * 0.5f;
+            _tutorialBelt = new GameObject("Belt", typeof(RectTransform)).AddComponent<RawImage>();
+            _tutorialBelt.transform.SetParent(stepsPanel.transform, false);
+            _tutorialBelt.texture = Stripes(ref _beltTexture, new Color32(0x57, 0x53, 0x4E, 255), new Color32(0xA8, 0xA2, 0x9E, 255), false);
+            _tutorialBelt.raycastTarget = false;
+            float beltW = (count - 1) * spacing + icon + 20f;
+            Place(_tutorialBelt.rectTransform, new Vector2(iconsCentre, -icon * 0.5f - 2f), new Vector2(beltW, 12f));
+            _tutorialBelt.uvRect = new Rect(0f, 0f, beltW / 16f, 1f);
+            for (int s = 0; s < count; s++)
             {
-                Image picture = Child(pt, "Picture", Vector2.zero, machine, Color.white);
-                _tutMachine = (RectTransform)picture.transform;
-                picture.preserveAspect = true;
-                Place((RectTransform)picture.transform, new Vector2(0f, 62f), new Vector2(440f, 290f));
+                if (steps[s] == null) continue;
+                RectTransform step = (RectTransform)Child(stepsPanel.transform, "Step" + s, Vector2.zero, steps[s], Color.white).transform;
+                ((Image)step.GetComponent<Image>()).preserveAspect = true;
+                Place(step, new Vector2(x0 + s * spacing, 8f), new Vector2(icon, icon));
+                _tutSteps.Add(step);
+                if (s == count - 1) continue;
+                TextMeshProUGUI arrow = Text(stepsPanel.transform, "Arrow", 34f, TextAlignmentOptions.Center, new Color32(0xB4, 0x53, 0x09, 255));
+                Place(arrow.rectTransform, new Vector2(x0 + (s + 0.5f) * spacing, 8f), new Vector2(26f, 50f));
+                arrow.text = ">";
             }
-            else if (p == 1 && steps != null)
-            {
-                for (int s = 0; s < steps.Length; s++)
-                {
-                    if (steps[s] == null) continue;
-                    RectTransform step = (RectTransform)Child(pt, "Step" + s, Vector2.zero, steps[s], Color.white).transform;
-                    Place(step, new Vector2((s - 1.5f) * 112f, 62f), new Vector2(96f, 96f));
-                    _tutSteps.Add(step);
-                    if (s == steps.Length - 1) continue;
-                    TextMeshProUGUI arrow = Text(pt, "Arrow", 44f, TextAlignmentOptions.Center, new Color32(0xB4, 0x53, 0x09, 255));
-                    Place(arrow.rectTransform, new Vector2((s - 1f) * 112f, 62f), new Vector2(30f, 60f));
-                    arrow.text = ">";
-                }
-            }
-            else if (p == 2)
-            {
-                Image gift = Child(pt, "Unfinished", Vector2.zero, a != null ? a.GiftIcon : null, a != null && a.GiftIcon != null ? ElfArt.Unfinished : new Color(0f, 0f, 0f, 0f));
-                gift.preserveAspect = true;
-                Place((RectTransform)gift.transform, new Vector2(0f, 62f), new Vector2(220f, 220f));
-                _tutGift = (RectTransform)gift.transform;
-                TextMeshProUGUI mark = Text(gift.transform, "Mark", 150f, TextAlignmentOptions.Center, new Color(1f, 0.2f, 0.2f));
-                if (a != null && a.FontBlackOutline != null) mark.fontSharedMaterial = a.FontBlackOutline;
-                mark.text = "?";
-            }
-            TextMeshProUGUI caption = Text(pt, "Caption", 32f, TextAlignmentOptions.Center, ElfArt.Ink);
-            Place(caption.rectTransform, new Vector2(0f, -150f), new Vector2(420f, 110f));
-            caption.textWrappingMode = TextWrappingModes.Normal;
-            caption.enableAutoSizing = true; // always fits its panel
-            caption.fontSizeMin = 18f;
-            caption.fontSizeMax = 32f;
-            caption.text = captions[p];
         }
+        Caption(stepsPanel.transform, ElfLoc.Get("TUTO_STEPS_SHORT"), panelW, captionW);
+
+        // Finished gift (green check) | unfinished gift and traps crossed out: don't load them.
+        // The crossed pictures are bigger than the cross (it hid them), drawn closer together.
+        int crossed = 1 + (traps != null ? traps.Length : 0);
+        const float big = 96f, bigGap = 4f;
+        float gx = iconsCentre - (crossed * (big + bigGap) - bigGap + icon + 30f) * 0.5f + icon * 0.5f;
+        Sprite finished = steps != null && steps.Length > 0 ? steps[steps.Length - 1] : (a != null ? a.GiftIcon : null);
+        if (finished != null)
+        {
+            Image done = Child(giftsPanel.transform, "Finished", Vector2.zero, finished, Color.white);
+            done.preserveAspect = true;
+            Place((RectTransform)done.transform, new Vector2(gx, 4f), new Vector2(icon, icon));
+            CheckBadge(done.transform, new Vector2(icon * 0.5f - 6f, -icon * 0.5f + 8f), 32f);
+        }
+        Image line = Child(giftsPanel.transform, "Separator", Vector2.zero, WhiteSprite(), new Color32(0xCB, 0xD5, 0xE1, 255));
+        Place((RectTransform)line.transform, new Vector2(gx + icon * 0.5f + 15f, 4f), new Vector2(3f, icon - 10f));
+        float cx = gx + icon * 0.5f + 30f + big * 0.5f;
+        Image gift = Child(giftsPanel.transform, "Unfinished", Vector2.zero, a != null ? a.GiftIcon : null, a != null && a.GiftIcon != null ? ElfArt.Unfinished : new Color(0f, 0f, 0f, 0f));
+        gift.preserveAspect = true;
+        Place((RectTransform)gift.transform, new Vector2(cx, 4f), new Vector2(big, big));
+        TextMeshProUGUI mark = Text(gift.transform, "Mark", 56f, TextAlignmentOptions.Center, new Color(1f, 0.2f, 0.2f));
+        if (a != null && a.FontBlackOutline != null) mark.fontSharedMaterial = a.FontBlackOutline;
+        mark.text = "?";
+        _tutGift = (RectTransform)gift.transform;
+        Cross(gift.transform, big * 0.6f);
+        if (traps != null)
+            for (int k = 0; k < traps.Length; k++)
+            {
+                if (traps[k] == null) continue;
+                Image trap = Child(giftsPanel.transform, "Trap" + k, Vector2.zero, traps[k], Color.white);
+                trap.preserveAspect = true;
+                Place((RectTransform)trap.transform, new Vector2(cx + (k + 1) * (big + bigGap), 4f), new Vector2(big, big));
+                Cross(trap.transform, big * 0.6f);
+            }
+        Caption(giftsPanel.transform, ElfLoc.Get("TUTO_DONT"), panelW, captionW);
         _tutorial.SetActive(false);
     }
 
@@ -176,42 +230,106 @@ public class ElfHud : MonoBehaviour
         if (_tutorial == null) return;
         if (_tutorial.activeSelf != show) _tutorial.SetActive(show);
         if (!show) return;
-        _tutorialGauge.fillAmount = Mathf.Clamp01(remaining01);
-        // Living pictures: the elf machine bobs as if jumping, the toy stages light up one after the other, the
-        // unfinished gift wobbles.
         float t = Time.time;
-        if (_tutMachine != null)
-        {
-            float hop = Mathf.Abs(Mathf.Sin(t * 3.2f));
-            _tutMachine.anchoredPosition = new Vector2(0f, 62f + hop * 10f);
-            _tutMachine.localScale = new Vector3(1f + (1f - hop) * 0.04f, 1f - (1f - hop) * 0.04f, 1f);
-        }
+        float fill = Mathf.Clamp01(remaining01);
+        _tutorialGauge.sizeDelta = new Vector2(TUTO_GAUGE_W * fill, 0f);
+        _tutorialCandy.uvRect = new Rect(-t * 1.5f, 0f, TUTO_GAUGE_W * fill / 18f, 1f);
+        if (_tutorialBelt != null) { Rect r = _tutorialBelt.uvRect; r.x = -t * 2f; _tutorialBelt.uvRect = r; }
+        // Living pictures: the toy stages light up one after the other, the unfinished gift wobbles.
         for (int s = 0; s < _tutSteps.Count; s++)
         {
             float k = Mathf.Clamp01(1f - Mathf.Abs(Mathf.Repeat(t * 1.2f, _tutSteps.Count + 1f) - s - 0.5f) * 2f);
-            _tutSteps[s].localScale = Vector3.one * (1f + k * 0.3f);
+            _tutSteps[s].localScale = Vector3.one * (1f + k * 0.25f);
         }
-        if (_tutGift != null)
-        {
-            _tutGift.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 5f) * 7f);
-            _tutGift.localScale = Vector3.one * (1f + Mathf.Abs(Mathf.Sin(t * 2.5f)) * 0.06f);
-        }
+        if (_tutGift != null) _tutGift.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 5f) * 7f);
         CanvasGroup group = _tutorial.GetComponent<CanvasGroup>();
         if (group == null) group = _tutorial.AddComponent<CanvasGroup>();
         group.alpha = alpha; // fade in / out
-        _tutorial.transform.localScale = Vector3.one * (0.94f + 0.06f * alpha);
+        RectTransform cardRect = (RectTransform)_tutorial.transform;
+        cardRect.anchoredPosition = new Vector2(0f, -16f + (1f - alpha) * 60f); // slides down from the top edge
         for (int i = 0; i < _chips.Length && i < jumped.Length; i++)
         {
-            _chips[i].color = jumped[i] ? _chipColors[i] : new Color32(0x6B, 0x72, 0x80, 255);
+            _chips[i].color = jumped[i] ? _chipColors[i] : new Color32(0x9C, 0xA3, 0xAF, 255);
+            if (_chipChecks[i].activeSelf != jumped[i]) _chipChecks[i].SetActive(jumped[i]);
             // Bounce at each jump: grows and hops up, then settles.
             _pulse[i] = Mathf.MoveTowards(_pulse[i], 0f, Time.deltaTime * 3f);
             float bounce = Mathf.Sin((1f - _pulse[i]) * Mathf.PI) * (_pulse[i] > 0f ? 1f : 0f);
-            _chips[i].transform.localScale = Vector3.one * ((jumped[i] ? 1.08f : 1f) + bounce * 0.4f);
-            RectTransform tr = (RectTransform)_chips[i].transform;
-            tr.anchoredPosition = new Vector2(tr.anchoredPosition.x, 175f + bounce * 30f);
-            string state = ElfLoc.Get(jumped[i] ? "TUTO_READY" : "TUTO_JUMP");
-            if (_chipLabels[i].text != state) _chipLabels[i].text = state;
+            _chips[i].transform.localScale = Vector3.one * ((jumped[i] ? 1.06f : 1f) + bounce * 0.35f);
         }
+    }
+
+    /// <summary>Rounded (sliced) image, plain if the rounded sprite is missing.</summary>
+    static Image Rounded(Transform parent, string name, Color color, float pixelsPerUnit)
+    {
+        ElfAssets a = ElfArt.Assets;
+        Image image = Child(parent, name, Vector2.zero, a != null && a.Rounded != null ? a.Rounded : WhiteSprite(), color);
+        if (a != null && a.Rounded != null) { image.type = Image.Type.Sliced; image.pixelsPerUnitMultiplier = pixelsPerUnit; }
+        return image;
+    }
+
+    /// <summary>Green round badge with a white check mark (two bars), at a corner of its parent.</summary>
+    static GameObject CheckBadge(Transform parent, Vector2 position, float size)
+    {
+        ElfAssets a = ElfArt.Assets;
+        Image disc = Child(parent, "Check", Vector2.zero, a != null && a.Disc != null ? a.Disc : WhiteSprite(), Color.white);
+        Place((RectTransform)disc.transform, position, new Vector2(size, size));
+        Image inner = Child(disc.transform, "Green", Vector2.zero, disc.sprite, CheckGreen);
+        Place((RectTransform)inner.transform, Vector2.zero, new Vector2(size * 0.8f, size * 0.8f));
+        float bar = size * 0.12f;
+        Image shortBar = Child(inner.transform, "Short", Vector2.zero, WhiteSprite(), Color.white);
+        Place((RectTransform)shortBar.transform, new Vector2(-size * 0.12f, -size * 0.04f), new Vector2(bar, size * 0.26f));
+        shortBar.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        Image longBar = Child(inner.transform, "Long", Vector2.zero, WhiteSprite(), Color.white);
+        Place((RectTransform)longBar.transform, new Vector2(size * 0.06f, size * 0.03f), new Vector2(bar, size * 0.46f));
+        longBar.transform.localRotation = Quaternion.Euler(0f, 0f, -40f);
+        return disc.gameObject;
+    }
+
+    /// <summary>Red outlined cross over a picture (don't load it).</summary>
+    static void Cross(Transform parent, float size)
+    {
+        foreach (float angle in new[] { 45f, -45f })
+        {
+            Image outline = Child(parent, "CrossOutline", Vector2.zero, WhiteSprite(), Color.white);
+            Place((RectTransform)outline.transform, Vector2.zero, new Vector2(size * 0.17f, size * 1.0f));
+            outline.transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+        }
+        foreach (float angle in new[] { 45f, -45f })
+        {
+            Image bar = Child(parent, "Cross", Vector2.zero, WhiteSprite(), CrossRed);
+            Place((RectTransform)bar.transform, Vector2.zero, new Vector2(size * 0.1f, size * 0.93f));
+            bar.transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+        }
+    }
+
+    /// <summary>Short caption at the right of a panel.</summary>
+    static void Caption(Transform panel, string text, float panelW, float width)
+    {
+        TextMeshProUGUI caption = Text(panel, "Caption", 30f, TextAlignmentOptions.Right, ElfArt.Ink);
+        Place(caption.rectTransform, new Vector2(panelW * 0.5f - 18f - width * 0.5f, 0f), new Vector2(width, 104f));
+        caption.textWrappingMode = TextWrappingModes.Normal;
+        caption.enableAutoSizing = true;
+        caption.fontSizeMin = 18f;
+        caption.fontSizeMax = 30f;
+        caption.text = text;
+    }
+
+    /// <summary>Repeating stripes (diagonal: candy cane; straight: belt slats), point-filtered edges kept soft.</summary>
+    static Texture2D Stripes(ref Texture2D cache, Color32 a, Color32 b, bool diagonal)
+    {
+        if (cache != null) return cache;
+        const int n = 32;
+        cache = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+        Color32[] pixels = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                int u = diagonal ? (x + y) % n : x;
+                pixels[y * n + x] = diagonal ? (u < n / 2 ? a : b) : (u < n * 3 / 4 ? a : b);
+            }
+        cache.SetPixels32(pixels);
+        cache.Apply();
+        return cache;
     }
 
     static void Place(RectTransform r, Vector2 position, Vector2 size)
@@ -323,7 +441,7 @@ public class ElfHud : MonoBehaviour
     void BuildBoard()
     {
         ElfAssets a = ElfArt.Assets;
-        const float W = 860f, H = W * 1342f / 2000f;
+        const float W = 640f, H = W * 1342f / 2000f;
         _board = new GameObject("CeremonyBoard", typeof(RectTransform));
         _board.transform.SetParent(transform, false);
         RectTransform r = (RectTransform)_board.transform;
@@ -368,7 +486,7 @@ public class ElfHud : MonoBehaviour
     {
         if (_board.activeSelf != show) _board.SetActive(show);
         if (!show) return;
-        _boardGifts.text = $"<size=70%>{ElfLoc.Get("GIFTS")}</size>\n<size=230%><color=#FACC15>{gifts}</color></size>";
+        _boardGifts.text = $"<size=62%>{ElfLoc.Get("GIFTS")}</size>\n<size=320%><color=#FACC15>{gifts}</color></size>";
         _boardUnfinished.text = $"{ElfLoc.Get("UNFINISHED")}  <size=140%>{unfinished}</size>";
         _boardPop = Mathf.MoveTowards(_boardPop, 1f, Time.deltaTime * 3f);
         float k = 1f - Mathf.Pow(1f - _boardPop, 3f);
@@ -628,6 +746,47 @@ public class ElfHud : MonoBehaviour
         r.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 31f) * 7f * amount);
         r.localScale = Vector3.one * (amount > 0f ? 0.72f + Mathf.Abs(Mathf.Sin(t * 11f)) * 0.12f * amount : 1f); // smaller than the countdown
         _big.color = amount > 0f ? (Mathf.PingPong(t * 8f, 1f) > 0.5f ? new Color(1f, 0.25f, 0.15f, 0.8f) : new Color(1f, 0.7f, 0.1f, 0.8f)) : Color.white; // slightly see-through
+    }
+
+    GameObject _speech;
+    Image _speechIcon;
+    TextMeshProUGUI _speechText;
+
+    /// <summary>Santa's speech bubble over the belt (bottom of the screen): pops in with "appear" (0-1); "suck" (0-1)
+    /// shrinks it into "target" (viewport point: Santa leaving through his chimney). appear 0: hidden.</summary>
+    public void SetSpeech(string text, Sprite icon, float appear, float suck, Vector2 target)
+    {
+        if (appear <= 0f || suck >= 1f) { if (_speech != null) _speech.SetActive(false); return; }
+        if (_speech == null)
+        {
+            _speech = CardBox(transform, "SantaSpeech", new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f), new Vector2(0f, 190f), new Vector2(1180f, 230f));
+            GameObject iconGo = new GameObject("Gift", typeof(RectTransform));
+            iconGo.transform.SetParent(_speech.transform, false);
+            RectTransform ir = (RectTransform)iconGo.transform;
+            ir.anchorMin = ir.anchorMax = new Vector2(0f, 0.5f);
+            ir.anchoredPosition = new Vector2(125f, 0f);
+            ir.sizeDelta = new Vector2(190f, 190f);
+            _speechIcon = iconGo.AddComponent<Image>();
+            _speechIcon.raycastTarget = false;
+            _speechText = Text(_speech.transform, "Text", 50f, TextAlignmentOptions.Center, new Color32(0x33, 0x2A, 0x38, 255));
+            _speechText.rectTransform.offsetMin = new Vector2(240f, 18f);
+            _speechText.rectTransform.offsetMax = new Vector2(-30f, -18f);
+            _speechText.enableAutoSizing = true;
+            _speechText.fontSizeMin = 30f;
+            _speechText.fontSizeMax = 54f;
+        }
+        if (!_speech.activeSelf) _speech.SetActive(true);
+        _speechText.text = text;
+        _speechIcon.sprite = icon;
+        _speechIcon.enabled = icon != null;
+        RectTransform r = (RectTransform)_speech.transform;
+        Vector2 canvas = ((RectTransform)transform).rect.size;
+        Vector2 home = new Vector2(0f, 190f), to = new Vector2((target.x - 0.5f) * canvas.x, target.y * canvas.y);
+        float pop = 1f - Mathf.Pow(1f - Mathf.Clamp01(appear), 3f) + Mathf.Sin(Mathf.Clamp01(appear) * Mathf.PI) * 0.12f; // springy pop
+        float k = suck * suck;
+        r.anchoredPosition = Vector2.Lerp(home, to, k);
+        r.localScale = Vector3.one * pop * (1f - k * 0.95f);
+        r.localRotation = Quaternion.Euler(0f, 0f, k * 540f); // spins as it shrinks (not upside down while still big)
     }
 
     static GameObject CardBox(Transform parent, string name, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size)

@@ -34,7 +34,7 @@ public partial class ElfGame
             _malfunctionStarts = (float[])_malfunctionTimes.Clone();
         for (int i = 0; i < _malfunctionStarts.Length; i++)
         {
-            if (_malfunctionStarts[i] < 0f || elapsed < _malfunctionStarts[i]) continue;
+            if (_malfunctionStarts[i] < 0f || elapsed < _malfunctionStarts[i] || DarkSantaBusy) continue; // waits for Dark Santa to leave
             _malfunctionStarts[i] = -1f;
             _malfunctionBegin = elapsed;
             _malfunctionEnd = elapsed + _malfunctionDuration + 2f * _malfunctionRamp;
@@ -90,6 +90,7 @@ public partial class ElfGame
     readonly System.Collections.Generic.List<Color> _flickerColor = new System.Collections.Generic.List<Color>();
     readonly System.Collections.Generic.List<Transform> _tiles = new System.Collections.Generic.List<Transform>();
     readonly System.Collections.Generic.List<Vector3> _tileRest = new System.Collections.Generic.List<Vector3>(), _tileAxis = new System.Collections.Generic.List<Vector3>();
+    readonly System.Collections.Generic.List<Quaternion> _tileRestRotation = new System.Collections.Generic.List<Quaternion>();
     static readonly Color AlarmRed = new Color(1f, 0.08f, 0.05f);
 
     /// <summary>0 to 1 while the spawner malfunctions: screen shake.</summary>
@@ -100,6 +101,7 @@ public partial class ElfGame
         _tiles.Clear();
         _tileRest.Clear();
         _tileAxis.Clear();
+        _tileRestRotation.Clear();
         if (_workshop != null && _workshop.Belt != null)
             foreach (Transform tile in _workshop.Belt)
             {
@@ -109,6 +111,7 @@ public partial class ElfGame
                 float s = ElfPath.Current != ElfPath.Layout.Straight && _workshop.TileS != null && index < _workshop.TileS.Length ? _workshop.TileS[index] + 1f : tile.position.x;
                 _tiles.Add(tile);
                 _tileRest.Add(tile.localPosition);
+                _tileRestRotation.Add(tile.localRotation);
                 _tileAxis.Add(_workshop.Belt.InverseTransformDirection(ElfPath.Tangent(s)));
             }
         _flicker.Clear();
@@ -123,13 +126,20 @@ public partial class ElfGame
         }
     }
 
-    void Tremor(float amount)
+    void Tremor(float amount, float motion = 1f)
     {
         float t = Time.time;
-        EventShake = amount;
-        ElfToy.Jolt = amount;
+        EventShake = amount * motion;
+        ElfToy.Jolt = amount * motion;
         for (int i = 0; i < _tiles.Count; i++)
-            if (_tiles[i] != null) _tiles[i].localPosition = _tileRest[i] + _tileAxis[i] * (Mathf.Sin(t * 7f + i * 0.9f) * 0.14f * amount);
+        {
+            if (_tiles[i] == null) continue;
+            // Sways sideways and rocks from side to side (one end up, the other down), each tile out of phase: a wave.
+            float wave = Mathf.Sin(t * 7f + i * 0.9f);
+            _tiles[i].localPosition = _tileRest[i] + _tileAxis[i] * (wave * 0.2f * amount * motion);
+            Vector3 rockAxis = Vector3.Cross(Vector3.up, _tileAxis[i]).normalized;
+            _tiles[i].localRotation = Quaternion.AngleAxis(Mathf.Sin(t * 5.5f + i * 0.7f) * 7f * amount * motion, rockAxis) * _tileRestRotation[i];
+        }
         for (int i = 0; i < _flicker.Count; i++)
         {
             if (_flicker[i] == null) continue;
@@ -147,7 +157,7 @@ public partial class ElfGame
         AlarmText = false;
         EventShake = 0f;
         ElfToy.Jolt = 0f;
-        for (int i = 0; i < _tiles.Count; i++) if (_tiles[i] != null) _tiles[i].localPosition = _tileRest[i];
+        for (int i = 0; i < _tiles.Count; i++) if (_tiles[i] != null) { _tiles[i].localPosition = _tileRest[i]; _tiles[i].localRotation = _tileRestRotation[i]; }
         for (int i = 0; i < _flicker.Count; i++)
             if (_flicker[i] != null) { _flicker[i].intensity = _flickerBase[i]; _flicker[i].color = _flickerColor[i]; }
         _tiles.Clear();

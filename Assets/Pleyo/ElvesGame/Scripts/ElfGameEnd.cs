@@ -12,6 +12,12 @@ public partial class ElfGame
     Transform _ceremonySpots => _workshop != null ? _workshop.CeremonySpots : null;
 
     const float PODIUM_SCALE = 1.5f, END_PAUSE = 1.6f, END_WHITE_IN = 0.5f, END_WHITE_OUT = 0.6f, PODIUM_SECONDS = 8f, IRIS_SECONDS = 1.3f;
+    /// <summary>Results time: longer when Santa comes down to thank the elves (his bubble is not cut).</summary>
+    float PodiumSeconds => _ceremonySanta ? 11.5f : PODIUM_SECONDS;
+    bool _ceremonySanta;
+    Vector3 _ceremonySantaSpot;
+    const float ROW_STEP = 1.9f, SANTA_SLOTS = 1.6f; // ceremony row: metres between two elves; Santa takes 1.6 slots
+    float _ceremonyScale = 1f;
     static readonly float[] PODIUM_HEIGHTS = { 2f, 1.4f, 0.9f, 0.5f };
     static readonly float[] PODIUM_X = { 0f, -3.3f, 3.3f, 6.6f }; // 1st in the middle, 2nd left, 3rd right, 4th
     static readonly Color[] PODIUM_COLORS = { new Color(1f, 0.78f, 0.15f), new Color(0.78f, 0.8f, 0.85f), new Color(0.8f, 0.5f, 0.25f), new Color(0.55f, 0.36f, 0.2f) };
@@ -29,6 +35,8 @@ public partial class ElfGame
         {
             _celebrated = true;
             PlaySfx(_sounds.TimeUp);
+            StopDarkSanta();
+            StopSantaEvent();
             // A malfunction still running stops: lights, belt and spawner back to normal.
             if (MalfunctionActive) { _malfunctionEnd = -1f; MalfunctionStrength = 0f; _spawnerPop?.SetShake(0f); if (_alarm != null) _alarm.enabled = false; StopTremor(); SetSfxLoop(null, false); }
             for (int i = 0; i < _stations.Count; i++) _stations[i].Celebrate();
@@ -43,8 +51,8 @@ public partial class ElfGame
             if (!_podiumBuilt) BuildPodium();
             float p = t - podiumStart;
             white = 1f - p / END_WHITE_OUT;
-            gauge = Mathf.Clamp01(1f - p / PODIUM_SECONDS);
-            if (p >= PODIUM_SECONDS) { iris = 1f - (p - PODIUM_SECONDS) / IRIS_SECONDS; if (!_irisSound) { _irisSound = true; PlaySfx(_sounds.Iris); } }
+            gauge = Mathf.Clamp01(1f - p / PodiumSeconds);
+            if (p >= PodiumSeconds) { iris = 1f - (p - PodiumSeconds) / IRIS_SECONDS; if (!_irisSound) { _irisSound = true; PlaySfx(_sounds.Iris); } }
             else if (Time.time >= _nextConfetti && _podiumSpots.Count > 0)
             {
                 // Star bursts over the podium, in the teams' colors.
@@ -52,7 +60,7 @@ public partial class ElfGame
                 int k = Random.Range(0, _podiumSpots.Count);
                 ElfArt.Sparkle(_podiumSpots[k] + Random.insideUnitSphere * 1.2f, _podiumColors[k]);
             }
-            if (p >= PODIUM_SECONDS + IRIS_SECONDS + 0.4f) QuitGame();
+            if (p >= PodiumSeconds + IRIS_SECONDS + 0.4f) QuitGame();
         }
         // Ceremony camera followed every frame: it can be moved in the Scene view during Play (not saved).
         if (_podiumBuilt && _ceremonyCamera != null)
@@ -65,7 +73,7 @@ public partial class ElfGame
         {
             _huds[i].SetWhite(Mathf.Clamp01(white));
             _huds[i].SetIris(Mathf.Clamp01(iris));
-            _huds[i].SetPodiumGauge(gauge, Mathf.CeilToInt(gauge * PODIUM_SECONDS));
+            _huds[i].SetPodiumGauge(gauge, Mathf.CeilToInt(gauge * PodiumSeconds));
             _huds[i].ShowBoard(_podiumBuilt, Gifts, UnfinishedLoaded);
         }
     }
@@ -78,7 +86,7 @@ public partial class ElfGame
         PlaySfx(_sounds.Ceremony);
         if (_ceremonyDecor != null) _ceremonyDecor.SetActive(true);
         // Ceremony (no podium) when the map has its gift socle or its own ceremony camera and spots.
-        if (_giftPile != null || (_ceremonyCamera != null && _ceremonySpots != null)) { BuildCeremony(); HideLine(); return; }
+        if (_giftPile != null || (_ceremonyCamera != null && _ceremonySpots != null)) { BuildCeremony(); HideLine(); if (_giftPile != null || SantaPoint("Santa Ceremony Spot") != null) { _ceremonySanta = true; StartCoroutine(CeremonySanta()); } return; }
         List<ElfTeam> ranked = _teams.FindAll(team => team.HasPlayers);
         if (ranked.Count == 0) ranked = new List<ElfTeam>(_teams);
         ranked.Sort((a, b) => b.Processed.CompareTo(a.Processed));
@@ -123,7 +131,8 @@ public partial class ElfGame
                 elf.Root.localScale = Vector3.one * 0.6f;
                 elf.Celebrate();
             }
-            ElfArt.Label(step, new Vector3(0f, h + elfHeight * 0.6f + 2.1f, 0f), $"{team.Name.Substring(team.Name.IndexOf(". ") + 1).Trim()}\n<size=150%>{team.Processed}</size>", 5f, Color.white);
+            // Team step names ("Wrap", "Paint"...) hidden for now: a better UI will come later.
+            ElfArt.Label(step, new Vector3(0f, h + elfHeight * 0.6f + 2.1f, 0f), $"{team.Name.Substring(team.Name.IndexOf(". ") + 1).Trim()}\n<size=150%>{team.Processed}</size>", 5f, Color.white).gameObject.SetActive(false);
             _podiumSpots.Add(step.position + centre.rotation * new Vector3(0f, (h + 2.5f) * PODIUM_SCALE, 0f));
             _podiumColors.Add(teamColor);
         }
@@ -240,6 +249,39 @@ public partial class ElfGame
         float depth = _pileRadius + 1.5f, elfStep = 1.7f, teamGap = 1.1f; // the socle edge is at _pileRadius + 0.6
         float[] cursor = { 2.6f, 2.6f }; // right, left of the middle
         int rank = 0;
+        // Ceremony Spots made of single points (no Elf children, e.g. 1-screen map): one point per character, in rank
+        // order (1st team's elves first).
+        List<Transform> spots = new List<Transform>();
+        bool flatSpots = _ceremonySpots != null;
+        if (flatSpots)
+            foreach (Transform child in _ceremonySpots)
+            {
+                if (!child.gameObject.activeSelf) continue;
+                if (child.childCount > 0) { flatSpots = false; break; }
+                spots.Add(child);
+            }
+        flatSpots &= spots.Count > 0;
+        int spotIndex = 0, arcCount = 0;
+        // 2-4 screens: one straight row across the view, level with the socle centre (same distance to the camera: no
+        // elf hides another), a gap for the pile in the middle, best ranks nearest to it, alternately right and left;
+        // Santa at the end of the left side. The step (and the elves' size, if needed) fits the camera's width.
+        int total = 0;
+        foreach (ElfTeam team in ranked)
+        {
+            int visible = 0, all = 0;
+            foreach (ElfStation machine in team.Machines) for (int m = 0; m < machine.Avatars.Count; m++) { all++; if (machine.Avatars[m].Visible) visible++; }
+            total += visible > 0 ? visible : all;
+        }
+        int nRight = (total + 1) / 2, nLeft = total / 2;
+        Camera view = _cameras.Count > 0 ? _cameras[0] : null;
+        Vector3 viewFwd = view != null ? view.transform.forward : -dir;
+        float depthToCentre = Mathf.Max(1f, Vector3.Dot(centre - eye, viewFwd));
+        float halfFov = view != null ? Mathf.Atan(Mathf.Tan(view.fieldOfView * 0.5f * Mathf.Deg2Rad) * view.aspect) : 0.6f;
+        float halfWidth = depthToCentre * Mathf.Tan(halfFov) * 0.9f, gap = _pileRadius + 1f;
+        float step = Mathf.Min(ROW_STEP, (halfWidth - gap) / Mathf.Max(1f, Mathf.Max(nRight, nLeft + SANTA_SLOTS)));
+        _ceremonyScale = Mathf.Clamp(step / ROW_STEP, 0.55f, 1f);
+        _ceremonySantaSpot = centre + right * -(gap + nLeft * step + SANTA_SLOTS * step * 0.5f);
+        _ceremonySantaSpot.y = floorY;
         for (int i = 0; i < ranked.Count; i++)
         {
             ElfTeam team = ranked[i];
@@ -258,19 +300,32 @@ public partial class ElfGame
             angle = side * (first + (elves.Count - 1) * elfStep * 0.5f); // lateral position of the team centre
             cursor[si] += elves.Count * elfStep + teamGap;
             // Scene spots (Ceremony Spots / Team N / Elf N), when set: the team at rank i takes group i.
-            Transform group = _ceremonySpots != null && i < _ceremonySpots.childCount ? _ceremonySpots.GetChild(i) : null;
+            Transform group = !flatSpots && _ceremonySpots != null && i < _ceremonySpots.childCount ? _ceremonySpots.GetChild(i) : null;
             for (int e = 0; e < elves.Count; e++)
             {
                 float x = side * (first + e * elfStep);
                 Vector3 p = centre + right * x + dir * depth;
                 p.y = floorY;
                 if (group != null) p = e < group.childCount ? group.GetChild(e).position : group.position + group.right * (1.7f * e);
+                if (flatSpots)
+                {
+                    Transform last = spots[spots.Count - 1];
+                    p = spotIndex < spots.Count ? spots[spotIndex].position : last.position + last.right * (1.7f * (spotIndex - spots.Count + 1));
+                    spotIndex++;
+                }
+                if (_giftPile != null)
+                {
+                    int rowSide = arcCount % 2, slot = arcCount / 2; // right, left, right... from the middle
+                    arcCount++;
+                    p = centre + right * ((rowSide == 0 ? 1f : -1f) * (gap + (slot + 0.5f) * step));
+                    p.y = floorY;
+                }
                 ElfAvatar elf = elves[e];
                 elf.SetActive(true);
                 elf.Root.SetParent(ring, true);
                 elf.Root.position = p;
                 elf.Root.rotation = Quaternion.LookRotation(new Vector3(p.x - eye.x, 0f, p.z - eye.z)); // faces the camera
-                elf.Root.localScale = Vector3.one;
+                elf.Root.localScale = Vector3.one * (_giftPile != null ? _ceremonyScale : 1f); // smaller only if the row would not fit the view
                 elf.Celebrate();
             }
             // Label above the middle of the team.
@@ -279,6 +334,7 @@ public partial class ElfGame
             if (group != null) top = group.position + Vector3.up * 5.2f;
             TMPro.TextMeshPro label = ElfArt.Label(ring, Vector3.zero, $"<size=150%>#{rank + 1}</size>\n{team.Name.Substring(team.Name.IndexOf(". ") + 1).Trim()}  {team.Processed}", 6f, PODIUM_COLORS[Mathf.Min(rank, PODIUM_COLORS.Length - 1)]);
             label.transform.position = top;
+            label.gameObject.SetActive(false); // team step names hidden for now: a better UI will come later
             _ceremonyLabels.Add(label.transform);
             _podiumSpots.Add(top + Vector3.down * 2f);
             _podiumColors.Add(teamColor);

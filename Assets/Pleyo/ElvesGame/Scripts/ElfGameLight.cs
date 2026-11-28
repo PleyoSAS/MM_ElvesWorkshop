@@ -50,6 +50,15 @@ public partial class ElfGame
     readonly System.Collections.Generic.List<KeyValuePair<ElfAvatar, Light>> _playerLights = new System.Collections.Generic.List<KeyValuePair<ElfAvatar, Light>>();
     readonly System.Collections.Generic.List<int> _playerLightIds = new System.Collections.Generic.List<int>();
 
+    /// <summary>Role switch: the elves were built again.</summary>
+    void RebuildPlayerLights()
+    {
+        foreach (KeyValuePair<ElfAvatar, Light> pl in _playerLights) if (pl.Value != null) Destroy(pl.Value.gameObject);
+        _playerLights.Clear();
+        _playerLightIds.Clear();
+        BuildPlayerLights();
+    }
+
     void BuildPlayerLights()
     {
         foreach (ElfStation station in _stations)
@@ -75,7 +84,7 @@ public partial class ElfGame
             Transform elf = _playerLights[i].Key.Root;
             light.type = s.Type;
             light.color = s.Color;
-            light.intensity = s.Intensity;
+            light.intensity = s.Intensity * _lightDim; // dimmed while Santa is on the socle
             light.range = s.Range;
             light.spotAngle = s.SpotAngle;
             light.innerSpotAngle = Mathf.Min(s.InnerSpotAngle, s.SpotAngle);

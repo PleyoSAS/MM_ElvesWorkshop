@@ -31,6 +31,8 @@ public partial class ElfGame : MonoBehaviour
     [SerializeField] float _countdownSeconds = 3f;
     [SerializeField] float _playSeconds = 120f;
     [SerializeField] float _beltSpeed = 2.4f;
+    [Tooltip("Size of the bin at the end of the belt (x the scene / prefab size).")]
+    [SerializeField] float _binScale = 1.45f;
     [Header("Toys (size at each stage)")]
     [Tooltip("Raw wooden box height, in metres. The other stages are matched to its size, then scaled below.")]
     [SerializeField] float _boxSize = 0.88f;
@@ -152,6 +154,10 @@ public partial class ElfGame : MonoBehaviour
         _boards.Build(_boardsRoot, _teams.Count, null, _stations, GetPlayerColor, GetPlayerLetter, _beltY - 0.05f, _beltFrontZ - 0.03f);
         BuildViews();
         ApplyLighting();
+        if (SantaIntroSeconds > 0f) SetBackgroundSantas(false); // the decor Santa only shows up once the intro Santa has left
+        // The template counts the game time from MyGameManager.Start, possibly before this setup: give it the real total
+        // (with Santa's intro).
+        if (PleyoGameManagerTemplate.Instance != null) PleyoGameManagerTemplate.Instance.GameDuration = GetTotalGameDuration();
         StartMusic();
         if (_ceremonyDecor != null) _ceremonyDecor.SetActive(false);
         if (_ceremonyCamera != null) _ceremonyCamera.enabled = false;
@@ -162,6 +168,7 @@ public partial class ElfGame : MonoBehaviour
 
     void OnDestroy()
     {
+        UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= ShowOwnSanta;
         ElfInput.OnPlayerJump -= OnPlayerJump;
         ElfInput.OnPlayerLand -= OnPlayerLand;
         _occluders.Dispose();
@@ -181,7 +188,7 @@ public partial class ElfGame : MonoBehaviour
         bool gameOver = state == EGameState.GAME_OVER || _ownGameOver;
         bool playing = false, big = false, tutorial = false;
         string message = null, timer = "";
-        float introSeconds = _splashSeconds + _tutorialSeconds + _countdownSeconds, splash = -1f;
+        float introSeconds = _splashSeconds + _tutorialSeconds + SantaIntroSeconds + _countdownSeconds, splash = -1f;
 
         if (gameOver)
         {
@@ -197,11 +204,12 @@ public partial class ElfGame : MonoBehaviour
             // Splash: the logo over the scene, each camera gliding down from above (never backward: walls) to its view.
             splash = _playTimer < _splashSeconds ? _playTimer / _splashSeconds : -1f;
             if (splash >= 0f && !_splashSound) { _splashSound = true; PlaySfx(_sounds.Splash); }
+            UpdateCameraFocus(dt);
             for (int i = 0; i < _cameras.Count && i < _cameraPoses.Count; i++)
             {
                 // Recomputed every frame: Straight / Ring Camera can be tuned in Play mode (not saved).
-                if (i < _viewS.Count) _cameraPoses[i] = GamePose(_viewS[i]);
-                Pose game = _cameraPoses[i];
+                if (i < _viewS.Count) _cameraPoses[i] = GamePose(_viewS[i] + IntroCamOffset(i) * IntroCamBlend); // intro: from a free quarter of the ring
+                Pose game = IntroCamOffset(i) != 0f && _introFocus.HasValue ? _cameraPoses[i] : FocusPose(_cameraPoses[i]); // 2-4 screens: turns / dives toward Santa or an event for a while
                 // Screen shake: strong during a malfunction, light when a player of this screen lands.
                 if (i < _camShake.Length) _camShake[i] = Mathf.MoveTowards(_camShake[i], 0f, dt * 4f);
                 float shake = EventShake * 0.14f + (i < _camShake.Length ? _camShake[i] : 0f) * 0.05f;
@@ -218,12 +226,14 @@ public partial class ElfGame : MonoBehaviour
                 for (int i = 0; i < _stations.Count; i++) _stations[i].ResetSeen(time);
             }
             if (tutorial || splash >= 0f) { }
+            else if (_playTimer < _splashSeconds + _tutorialSeconds + SantaIntroSeconds) StartSantaIntro(); // 2-4 screens: Santa's word
             else if (_playTimer < introSeconds)
             {
                 message = Mathf.CeilToInt(introSeconds - _playTimer).ToString();
                 CountdownTick(Mathf.CeilToInt(introSeconds - _playTimer));
                 // The line already runs: ghost toys, transformed on their own, playable at "Go!".
                 if (!_prefilled) Prefill();
+                _lineFrozen = false;
                 UpdateSpawn(dt, 0f);
                 big = true;
             }
@@ -236,13 +246,21 @@ public partial class ElfGame : MonoBehaviour
                 if (elapsed < 1.2f) { message = ElfLoc.Get("GO"); big = true; }
                 else if (remaining > 0f && remaining <= 3f) { message = Mathf.CeilToInt(remaining).ToString(); big = true; CountdownTick(Mathf.CeilToInt(remaining)); } // last 3 s
                 timer = $"{(int)remaining / 60}:{(int)remaining % 60:00}";
+                UpdateDarkSanta(elapsed);
+                if (_darkSantaTitle > 0f) { _darkSantaTitle -= dt; message = ElfLoc.Get("DARK_SANTA"); big = true; }
+                UpdateSantaEvent(elapsed);
+                UpdateRoleSwitch(elapsed);
+                if (_switchTitle > 0f) { _switchTitle -= dt; message = ElfLoc.Get("SWITCH"); big = true; }
+                if (_santaTitle > 0f) { _santaTitle -= dt; message = ElfLoc.Get("SANTA"); big = true; }
                 UpdateMalfunction(elapsed, ref message, ref big);
-                UpdateSpawn(dt, elapsed);
+                UpdateSpawn(dt * _flow, elapsed);
                 if (remaining <= 0f && PleyoGameManagerTemplate.Instance == null) _ownGameOver = true;
             }
         }
 
         WindowX = Mathf.Max(WINDOW_SECONDS_MIN, 0.6f * GetEffectivePeriod()) * _beltSpeed;
+        // Ghost toys made while loading (no hitch before the countdown), still until the countdown.
+        if (!_prefilled && _stations.Count > 0) Prefill();
         UpdateToys(dt);
         TickFlights(dt);
         _spawnerPop?.Tick(dt);
@@ -250,7 +268,7 @@ public partial class ElfGame : MonoBehaviour
         TickMusic(dt, _endTime >= END_PAUSE);
         ElfToy.TickGlows(dt);
         if (_beltMaterial != null && _workshop != null)
-            _beltMaterial.mainTextureOffset += _workshop.BeltScroll * (_beltSpeed * dt);
+            _beltMaterial.mainTextureOffset += _workshop.BeltScroll * (_lineFrozen ? 0f : _beltSpeed * _flow * dt);
         for (int i = 0; i < _stations.Count; i++)
             _stations[i].Tick(dt, time, playing, _toys);
         UpdateCrowns();
@@ -260,6 +278,8 @@ public partial class ElfGame : MonoBehaviour
         foreach (TMPro.TextMeshPro label in _sleighLabels) label.transform.localScale = Vector3.one * pop;
 
         UpdateScores();
+        float cueT = _playTimer - _splashSeconds;
+        UpdateTutorialCues(tutorial, Mathf.Clamp01(Mathf.Min(cueT, _tutorialSeconds - cueT) / 0.45f)); // halos on the buttons
         for (int i = 0; i < _huds.Count; i++)
         {
             _huds[i].SetTimer(timer);
@@ -275,20 +295,22 @@ public partial class ElfGame : MonoBehaviour
             // Opening: the circle opens on the logo (splash).
             // Black (closed circle) while the game loads, then the circle opens on the logo (splash).
             if (!gameOver) _huds[i].SetIris(state == EGameState.GAME_LOADING ? 0f : splash >= 0f ? Mathf.Clamp01(_playTimer / OPEN_IRIS_SECONDS) : 1f);
-            _huds[i].SetBigShake(AlarmText ? 1f : 0f); // malfunction title shakes
+            _huds[i].SetBigShake(AlarmText || DarkSantaTitle || _santaTitle > 0f ? 1f : 0f); // event titles shake
             _huds[i].ShowStats(playing); // gifts card during the play (the end board takes over)
         }
     }
     #endregion
 
     #region Public Methods
-    public float GetTotalGameDuration() { return _splashSeconds + _tutorialSeconds + _countdownSeconds + _playSeconds; }
+    public float GetTotalGameDuration() { return _splashSeconds + _tutorialSeconds + SantaIntroSeconds + _countdownSeconds + _playSeconds; }
 
     /// <summary>Called by the claw when it drops a toy in the sleigh.</summary>
-    public void LoadToy(ElfToy toy)
+    public void LoadToy(ElfToy toy, ElfStation claw = null, Transform sleigh = null)
     {
-        bool finished = !toy.Unfinished && (toy.Done & (ElfToy.CARVE | ElfToy.PAINT | ElfToy.WRAP)) == (ElfToy.CARVE | ElfToy.PAINT | ElfToy.WRAP);
-        if (finished) Gifts++;
+        // Dark Santa's box loaded in a sleigh: no point, the vacuum comes for that sleigh (ElfGameDarkSanta.cs).
+        if (toy.IsHazard) { OnHazardLoaded(toy, claw, sleigh); return; }
+        bool finished = toy.Finished;
+        if (finished) Gifts += toy.IsGolden ? 2 : 1; // Santa's golden gift counts twice
         else UnfinishedLoaded++;
         PlaySfx(finished ? _sounds.GiftDelivered : _sounds.UnfinishedLoaded);
         foreach (TMPro.TextMeshPro label in _sleighLabels) label.text = Gifts.ToString();
@@ -335,7 +357,7 @@ public partial class ElfGame : MonoBehaviour
     #region Input
     void OnPlayerJump(int trampolineId)
     {
-        if (_endTime > 0f) return; // end of the game: the elves celebrate, no more jumps
+        if (_endTime > 0f || _switchMoving) return; // end of the game (the elves celebrate) / elves moving to their new stations: no jumps
         if (!_byTrampoline.TryGetValue(trampolineId, out KeyValuePair<ElfStation, int> slot)) return;
         EGameState state = GetGameState();
         // Keyboard / touch don't go through the template's "jump to join": mark the player ready ourselves.
@@ -435,6 +457,9 @@ public partial class ElfGame : MonoBehaviour
     {
         _spawnTimer -= dt;
         if (_spawnTimer > 0f) return;
+        // A box / golden gift thrown on the belt sits at the spawner: wait until the spot is clear (no overlap).
+        foreach (ElfToy other in _toys)
+            if (other.IsMoving && Mathf.Abs(other.X - _spawnX) < ElfToy.BoxSize * 1.6f) { _spawnTimer = 0.1f; return; }
         int[] beats = elapsed < 30f ? new[] { 3, 4, 4, 5 } : elapsed < 80f ? new[] { 2, 3, 3, 4 } : new[] { 2, 2, 3, 3, 4 };
         _spawnTimer = beats[Random.Range(0, beats.Length)] * GetEffectivePeriod() * SpawnFactor() * Mathf.Lerp(1f, _malfunctionSpawnFactor, MalfunctionStrength);
         ElfToy toy = new ElfToy();
@@ -464,10 +489,11 @@ public partial class ElfGame : MonoBehaviour
     /// <summary>Owner ring under a toy: color of the player whose machine should process it at its next step, when that
     /// step has 2 machines (each owns every other toy), shown only once the toy is on that player's screen. Called every
     /// frame per toy and after each machine step.</summary>
-    int ScreenOf(float x) { return Mathf.Clamp(Mathf.FloorToInt(x / _screenWidth), 0, _screens.Count - 1); }
+    int ScreenOf(float x) { int q = Mathf.FloorToInt(x / _screenWidth); return Mathf.Clamp(OppositeLines ? Mathf.RoundToInt(q * 0.5f) : q, 0, _screens.Count - 1); }
 
     public void RefreshOwner(ElfToy toy)
     {
+        if (toy.IsHazard) { toy.SetOwner(null); return; } // nobody owns Dark Santa's box
         Color? owner = null;
         foreach (ElfTeam team in _teams)
         {
@@ -475,10 +501,15 @@ public partial class ElfGame : MonoBehaviour
             // Load team: the next step of every toy still on the belt once the others are done.
             if ((needed != 0 && (toy.Done & needed) == needed) || toy.X > team.LastMachineX + WindowX) continue;
             if (team.Machines.Count > 1)
-                foreach (ElfStation machine in team.Machines)
-                    // Only on the owner's screen: players don't see the colors of the other screens' players.
-                    if (machine.Lane == toy.Kind && machine.Members.Count > 0 && ScreenOf(toy.X) == ScreenOf(machine.MachineX))
-                        owner = GetPlayerColor(machine.Members[0]);
+            {
+                // Shown on the screens where this team has a machine: the owner's, and (opposite lines: one Paint team
+                // over both screens) the teammate's, so he sees which toys are the other painter's. Not elsewhere.
+                int screen = ScreenOf(toy.X);
+                if (team.Machines.Exists(m => ScreenOf(m.MachineX) == screen))
+                    foreach (ElfStation machine in team.Machines)
+                        if (machine.Lane == toy.Kind && machine.Members.Count > 0)
+                            owner = GetPlayerColor(machine.Members[0]);
+            }
             break;
         }
         toy.SetOwner(owner);
@@ -514,13 +545,13 @@ public partial class ElfGame : MonoBehaviour
                 int needed = station.Steps & ~ElfToy.LOAD;
                 if (needed == 0) continue;
                 if (toy.Ghost) { toy.Apply(needed, station.Members.Count == 1 ? GetPlayerColor(station.Members[0]) : (Color?)null); continue; } // countdown: automatic
-                if (station.MachineX >= station.Team.LastMachineX && (toy.Done & needed) != needed)
+                if (!toy.IsHazard && station.MachineX >= station.Team.LastMachineX && (toy.Done & needed) != needed)
                 {
                     toy.MarkUnfinished();
                     station.ShowMissed();
                 }
             }
-            toy.Tick(dt, _beltSpeed, _beltY);
+            toy.Tick(dt, _lineFrozen ? 0f : _beltSpeed * _flow * SpeedMult(toy.X), _beltY); // _flow: the belt slows down / stops for the role switch
             RefreshOwner(toy); // also when the toy enters the next screen
             if (toy.X >= _endX)
             {
@@ -622,6 +653,17 @@ public partial class ElfGame : MonoBehaviour
         }
         else if (count == 2)
         {
+            if (OppositeLines && _screens[0].Value.Count >= 3 && _screens[1].Value.Count >= 3)
+            {
+                // Lines face to face across the ring: team 1 carves (2) and paints, team 2 paints, wraps (2), the bot loads.
+                List<int> m0 = _screens[0].Value, m1 = _screens[1].Value;
+                layout[0].Add(Slot(C, m0, 0, 2));
+                layout[0].Add(Slot(P, m0, 2, 99));
+                layout[1].Add(Slot(P, m1, 0, 1));
+                layout[1].Add(Slot(W, m1, 1, 99));
+                layout[1].Add(Slot(L, null, 0, 0));
+            }
+            else
             for (int s = 0; s < 2; s++)
             {
                 List<int> m = _screens[s].Value;
@@ -639,10 +681,17 @@ public partial class ElfGame : MonoBehaviour
                 layout[0].Add(Slot(W, m, 2, 99));
                 layout[0].Add(Slot(L, null, 0, 0));
             }
+            else if (m.Count == 2)
+            {
+                // Players on steps 1-3 only; the claw (step 4) stays the bot's (it would hide the view).
+                layout[0].Add(Slot(C | P, m, 0, 1));
+                layout[0].Add(Slot(W, m, 1, 1));
+                layout[0].Add(Slot(L, null, 0, 0));
+            }
             else
             {
-                layout[0].Add(Slot(C | P, m, 0, 1));
-                layout[0].Add(Slot(W | L, m, 1, 1));
+                layout[0].Add(Slot(C | P | W, m, 0, 1));
+                layout[0].Add(Slot(L, null, 0, 0));
             }
         }
 
@@ -654,8 +703,9 @@ public partial class ElfGame : MonoBehaviour
             List<KeyValuePair<ElfTeam, List<int>>> machines = new List<KeyValuePair<ElfTeam, List<int>>>();
             for (int i = 0; i < slots.Count; i++)
             {
-                ElfTeam team = new ElfTeam { Steps = slots[i].Key };
-                _teams.Add(team);
+                // Opposite lines: the Paint step of both screens is one team (each machine paints every other toy).
+                ElfTeam team = OppositeLines ? _teams.Find(t => t.Steps == slots[i].Key) : null;
+                if (team == null) { team = new ElfTeam { Steps = slots[i].Key }; _teams.Add(team); }
                 List<int> members = slots[i].Value;
                 if (members.Count <= 1) machines.Add(new KeyValuePair<ElfTeam, List<int>>(team, members));
                 else foreach (int member in members) machines.Add(new KeyValuePair<ElfTeam, List<int>>(team, new List<int> { member }));
@@ -664,7 +714,7 @@ public partial class ElfGame : MonoBehaviour
             // Machines packed left to right on their screen (after the spawner on screen 1, before the bin on the last).
             int n = machines.Count;
             float from = s == 0 ? 4.4f : 0.6f; // screen 1: clear of the spawner machine
-            float to = s == count - 1 ? _endX - s * _screenWidth - 0.3f : _screenWidth - 1.6f;
+            float to = s == count - 1 ? _endX - Quarter(s) * _screenWidth - 0.3f : _screenWidth - 1.6f;
             float[] left = new float[n], right = new float[n];
             float total = 0f;
             for (int i = 0; i < n; i++)
@@ -684,7 +734,7 @@ public partial class ElfGame : MonoBehaviour
             }
             float scale = Mathf.Min(1f, (to - from) / total);
             float gap = Mathf.Max(0f, (to - from - total) / (n + 1));
-            float cursor = s * _screenWidth + from + gap;
+            float cursor = Quarter(s) * _screenWidth + from + gap;
             for (int i = 0; i < n; i++)
             {
                 ElfTeam team = machines[i].Key;
@@ -769,7 +819,7 @@ public partial class ElfGame : MonoBehaviour
             GameObject straightOnly = GameObject.Find(name);
             if (straightOnly != null) straightOnly.SetActive(layout == ElfPath.Layout.Straight);
         }
-        _endX = _screens.Count * _screenWidth - 2f;
+        _endX = (Quarter(_screens.Count - 1) + 1) * _screenWidth - 2f;
         if (_workshop != null)
         {
             _world = _workshop.transform;
@@ -821,6 +871,15 @@ public partial class ElfGame : MonoBehaviour
         {
             _bin = Instantiate(_assets.BinPrefab, _world, false).transform;
             PlaceOnPath(_bin, _endX + 1.15f, Vector3.zero);
+        }
+        if (_bin != null && _binScale > 1.001f)
+        {
+            // Bigger bin (the falling toys landed on its rim, half on the belt end): wider and longer around its centre,
+            // same height (its near wall goes under the belt end).
+            Bounds before = ElfArt.GetBounds(_bin.gameObject);
+            _bin.localScale = Vector3.Scale(_bin.localScale, new Vector3(_binScale, 1f, _binScale));
+            Bounds after = ElfArt.GetBounds(_bin.gameObject);
+            _bin.position += new Vector3(before.center.x - after.center.x, 0f, before.center.z - after.center.z);
         }
         if (_workshop != null)
         {
@@ -894,6 +953,8 @@ public partial class ElfGame : MonoBehaviour
         int columns = count <= 1 ? 1 : 2;
         int rows = count <= 2 ? 1 : 2;
         Sprite[] stepIcons = ElfIcons.ToySteps();
+        // Map with Dark Santa: the tutorial also shows his trap box and the black gift.
+        Sprite[] trapIcons = _darkSanta && _workshop != null && _workshop.GetComponentInChildren<ElfSplineWalker>() != null ? ElfIcons.Traps(_hazardPrefab) : null;
         _camShake = new float[count];
         for (int s = 0; s < count; s++)
         {
@@ -918,14 +979,17 @@ public partial class ElfGame : MonoBehaviour
             cam.depth = 10 + s;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.2f, 0.08f, 0.07f);
-            float cx = s * _screenWidth + _screenWidth * 0.5f;
+            float cx = Quarter(s) * _screenWidth + _screenWidth * 0.5f;
             // Ring / terraces: each camera aims at the middle of its own machines (they are packed after the spawner on
             // screen 1 and before the bin on the last one, so the screen centre is off). Straight: screens side by side.
             if (ElfPath.Current != ElfPath.Layout.Straight)
             {
                 float min = float.MaxValue, max = float.MinValue;
+                // Centred on the players' machines (a claw run by the bot alone stays out of the framing).
+                bool anyPlayer = false;
+                foreach (ElfStation station in _stations) if (ScreenOf(station.MachineX) == s && station.Members.Count > 0) anyPlayer = true;
                 foreach (ElfStation station in _stations)
-                    if (ScreenOf(station.MachineX) == s) { min = Mathf.Min(min, station.MachineX); max = Mathf.Max(max, station.MachineX); }
+                    if (ScreenOf(station.MachineX) == s && (!anyPlayer || station.Members.Count > 0)) { min = Mathf.Min(min, station.MachineX); max = Mathf.Max(max, station.MachineX); }
                 if (min <= max) cx = (min + max) * 0.5f;
             }
             // Same framing on every layout, in the belt frame (ring: outside looking in; terraces: in front of and above
@@ -950,16 +1014,10 @@ public partial class ElfGame : MonoBehaviour
             string[] letters = new string[screenPlayers.Count];
             Color[] colors = new Color[screenPlayers.Count];
             for (int p = 0; p < screenPlayers.Count; p++) { letters[p] = GetPlayerLetter(screenPlayers[p]); colors[p] = GetPlayerColor(screenPlayers[p]); }
-            // Tutorial pictures: this screen's machine (Carve for the claw screen) with its first player on it.
-            string templateName = "Carve";
-            foreach (ElfStation station in _stations)
-                if (ScreenOf(station.MachineX) == s && !station.IsLoader) { templateName = SCENE_STATIONS[ElfStation.FirstStep(station.Steps)]; break; }
-            Transform template = _sceneMachines != null ? _sceneMachines.Find(templateName) : null;
-            Sprite machineIcon = ElfIcons.Machine(template, _beltY, colors.Length > 0 ? colors[0] : Color.red, letters.Length > 0 ? letters[0] : "A");
-            hud.BuildTutorial(letters, colors, machineIcon, stepIcons);
+            hud.BuildTutorial(letters, colors, stepIcons, trapIcons);
             // Decor between this camera and its part of the line is hidden for it only.
             List<Vector3> targets = new List<Vector3>();
-            for (float ts = s * _screenWidth + 1f; ts < Mathf.Min((s + 1) * _screenWidth, _endX + 1f); ts += 2f)
+            for (float ts = Quarter(s) * _screenWidth + 1f; ts < Mathf.Min((Quarter(s) + 1) * _screenWidth, _endX + 1f); ts += 2f)
             {
                 foreach (float h in new[] { 0.3f, 4f, 8f }) targets.Add(ElfPath.Point(ts, new Vector3(0f, _beltY + h, 0f)));
                 targets.Add(ElfPath.Point(ts, new Vector3(0f, 1f, -2.5f))); // sleighs, boards

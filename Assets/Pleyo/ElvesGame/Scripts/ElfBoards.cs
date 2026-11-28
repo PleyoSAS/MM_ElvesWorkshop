@@ -54,6 +54,15 @@ public class ElfBoards
             }
     }
 
+    /// <summary>Role switch: the player boards are built again (destroyed with the children of their root).</summary>
+    public void ClearPlayers(Transform root)
+    {
+        _players.Clear();
+        _teams.Clear();
+        _teamPapers.Clear();
+        for (int i = root.childCount - 1; i >= 0; i--) Object.Destroy(root.GetChild(i).gameObject);
+    }
+
     class PlayerBoard { public ElfStation Station; public int Member; public TextMeshProUGUI Text; public Color Color; }
     readonly List<PlayerBoard> _players = new List<PlayerBoard>();
 

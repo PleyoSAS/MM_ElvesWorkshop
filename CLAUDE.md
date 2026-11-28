@@ -229,3 +229,103 @@ In `SplitScreenWithDynamicWidth Variant`:
   score only, player colour, thick black outline. Sleigh boards smaller, number bigger. Malfunction title 72% size,
   80% opaque. 1-screen ceremony: the sleighs full of gifts stay (moved out of the hidden claw station).
   Build: HomeLoadingPage, GameScene, PleyoOverlay, LoadingScreen, Template_QuitScene; Unity splash off (checked 2026-11-26).
+- Dark Santa (antagonist, `---- Workshop ----/Decor/Dark_Santa`, ithappy Santa): materials `DarkSanta_Cloth` (palette
+  copy, red -> near black) on coat / hat / pants / gloves / shoes, `DarkSanta_Beard` (white -> dark grey) on beard /
+  mustache / hair, evil face only; `Animation/DarkSanta.controller` (Idle / Walk, bool "Walking"); `ElfSplineWalker`
+  walks him along `Dark Santa Event/Dark Santa Path` (`ElfSpline`: children = points, gizmos, Catmull-Rom).
+  Hazard placeholder `Prefabs/HazardBox.prefab` (dark box, big red LED blinking, `ElfBlinkLed`), an inactive copy in
+  `Dark Santa Event`. Event logic itself not written yet.
+- Dark Santa event (`ElfGameDarkSanta.cs`, maps with an ElfSplineWalker): at `_darkSantaTime` (45 s of play) he walks
+  his spline to the belt, faces it, laughs, a box pops in his hands and flies onto the belt (`_darkSantaBoxes` = 2,
+  `_darkSantaInterval` 3.5 s), then he walks the spline back. Box = `ElfToy.MakeHazard` (HazardBox model, black gift
+  when wrapped): only Wrap may take it; claw bot never loads it unwrapped, 25% wrapped (`BotLoads`); never "unfinished",
+  no owner ring. Loaded in a sleigh: beep, LED panics, after 1 s a glass tube comes down from the ceiling left of the row,
+  slides over that sleigh, widens, sucks all its gifts (Gifts / Unfinished counts go down), goes back up. The malfunction
+  waits while Dark Santa is on stage. Sounds: DarkSantaLaugh (pitch 0.7), HazardDrop, HazardLoaded, Vacuum.
+- Dark Santa polish: looping copies of his idle / walk clips (`Animation/DarkSanta_Idle.anim`, `DarkSanta_Walk.anim`;
+  the pack's clips do not loop); box as wide as the raw boxes; room lights blink red while he is on stage
+  (`Tremor(level, 0)`: lights only); tube = cartoon plastic (glass body, yellow bands, red nozzle with glowing bulbs,
+  lights inside), a puff when it shows up / leaves, sucked gifts keep their size with a light trail; tutorial panel 3
+  shows the unfinished gift, the trap box and the black gift ("Unfinished gift or trap = don't load it!") on maps
+  with Dark Santa.
+- Dark Santa round 3: tube bands and nozzle black (glass kept); comes down through the roof (`RoofBreak`: debris +
+  dust, 2.5 s, same when it leaves), hesitates over the sleighs (~1 s, falling soot `Soot`) then aims along the belt
+  tangent at the sleigh's current bounds; slower suck (1.6 s per gift, 0.18 s apart). Hazard toy can be crafted:
+  carved = black sitting robot with red eyes (`BuildRobot`), painted = robot in the player colour (purple if shared);
+  aura of purple / black motes on every stage (`AddAura`). Bots load it with `BotLoadChance` = 25 % per step done
+  (rolled once, `BotRoll`). Event title DARK_SANTA ("Dark Santa is here!") over the players when he reaches the belt.
+- Dark Santa round 4: blob shadow under him (`ElfSplineWalker.BlobShadow`: the indoor lights cast none); hazard
+  painted before being carved = the box (Body / Panel) in the painter's colour; the hazard hops on the belt (squash on
+  landing); beacon on every stage (`ElfToy.Beacon`: antenna, big red LED, strong blinking point light; the box's own
+  LED is hidden); boxes land in a gap of the belt (`FreeBeltS`); 4 s minimum between boxes; one tube at a time
+  (`_vacuumQueue`: the same tube goes on to the next loaded sleigh). Test `_darkSantaDesaturate` (`ElfGameGrey.cs`):
+  global Volume saturation -100 while he is on stage; hazards, elves, button caps and player boards move to layer 19
+  "DarkSantaColor", drawn again after post-processing by two Render Objects features of `Settings/PC_Renderer`
+  (DarkSantaColorOpaque / Transparent, enabled only during the effect).
+- Dark Santa round 5: "Dark Santa is here!" and the grey scene start when he reaches the 3rd point of his spline
+  (`ElfSplineWalker.Progress`); after his visit the hazards left (belt, claw, sleighs) stop blinking
+  (`ElfToy.StopBeacon`); thick purple trail on the thrown box (`ElfArt.Trail`). Ceremony / podium team labels ("Wrap",
+  "Paint"...) hidden until a better UI. The player letter is no longer a badge over the elf: a white disc with the
+  letter in the player colour in front of the jump button (`LetterBadge`). Light trail in the player colour behind the
+  elves while in the air. Bin at the end of the belt scaled by ElfGame `_binScale` (1.45, x / z around its centre) so
+  the falling toys no longer land on its rim. ElfIcons ignores TrailRenderers when framing.
+- Dark Santa round 6: Dark Santa is now a black ghost (`Decor/Dark_Ghost`, Prefabs/DarkGhost.prefab): Creative
+  Characters base skeleton (Base_Mesh.fbx, its own parts hidden) + Mascot_008 (ghost, material DarkGhost: palette
+  recoloured, white -> black, black eyes -> red, slight emission) + Pants_001 + Shoe_Sneakers_009, with the
+  DarkSanta.controller clips (humanoid), ElfSplineWalker on the same path, scaled to Santa's height. Only those files
+  were taken from the pack (Assets/ithappy/Creative_Characters: Meshes, Materials/Color.mat, Textures/Textures.png).
+  Old `Decor/Dark_Santa` kept, inactive. Player letter: white, lying flat on the front half of the button cap
+  (`CapLetter`, follows the cap, stretched in depth for the low camera). The vacuum tube stays in colour in the grey
+  scene.
+- Dark ghost round 7: black body (base `Body`, DarkGhost_Body) and black shoes (DarkGhost_Shoes) under 80% see-through
+  clothes (DarkGhost sheet: texture alpha 0.2, red eyes opaque; DarkGhost_Clothes pants alpha 0.2); `ElfGhostSmoke`
+  (dark puffs around the body, world space, ElfArt.SmokeMaterial). Player letter back in the centre of the cap.
+  Tube bulbs saturated red. Roof break / soot: dark smoke and red embers instead of the star sparkles. Grey scene:
+  the alarm red is lost by the saturation (URP applies it after the color filter), so a second volume with green /
+  blue ColorCurves (after the saturation) pulses the picture red with the alarm waves (`_redVolume`).
+- Round 8: Ceremony Spots made of single points (no Elf children) = one point per character in rank order (1-screen
+  map: Spot 1..3); groups (Team N / Elf N) still work (ring map). The Dark Santa event is now "le méchant" (title
+  "Le méchant arrive !" / "The villain is here!", inspector headers; code names unchanged). Santa event
+  (`ElfGameSanta.cs`): `Decor/Santa_Event` (Santa model, DarkSanta.controller, happy face) has an ElfSplineWalker with
+  Role = Santa on `Santa Event Path` (the villain's walker has Role = Villain; events find theirs with FindWalker). At
+  `_santaTime` (70 s, waits for the villain / a malfunction, and they wait for him) he walks to the belt, "Ho ho ho!"
+  (sound SantaLaugh, title SANTA), drops golden gifts for `_santaDuration` (10 s) wherever a gap is free near him
+  (FreeBeltS strict), while big soft golden stars fall over the belt (`_goldenStarsRate`). Golden gift
+  (`ElfToy.MakeGolden`): deep gold box, gold wrap, small warm halo light, local golden star particles kept in the claw
+  and the sleigh; counts 2 in Gifts and on the sleigh board once finished (the vacuum removes 2).
+- Round 9: thrown boxes (villain and Santa) appear in front of the character at hand height (belly + half the held
+  box), never inside the body. Claw grabbed again before its arm was back: the arm swings back fast from where it is
+  (`_grabFromYaw` / `_grabFromY`) instead of jumping. 2-4 screens (gift pile on the socle): a loaded trap sends the
+  tube straight down above the socle; it circles the pile once, then sucks the last PILE_VACUUM (15) gifts thrown
+  (`_pileCount` goes back so the spots fill again). Ring map: `Santa_Event (1)` -> `Santa Event Path`, `DarkGhost (1)` ->
+  `Villain Path` (4 points each, to be redrawn). `ElfSplineWalker.AppearFade` (on the ring ghost): hidden until the
+  event, fades in in a burst of dark smoke before walking, fades out after the way back.
+- Round 10: socle pile gifts bigger (ElfGame `_pileGiftScale`, 1.6: cells and layers scale with it, up to 24 layers).
+  `ElfSplineWalker.AppearByTube` (ring ghost, with Appear Fade): the villain's glass tube breaks through the roof above
+  the first point of his path (Villain Path: right of the spawner machine, inside the ring), widens (TubeWidth), he
+  falls out of it (dark smoke, landing squash) and it goes back up; at the end he is sucked up into a tube there
+  (spins, shrinks) and the tube leaves (TubeAppear / TubeVanish / TubeLeave).
+- Round 11: villain by tube: "The villain is here!" (and the grey) 2 s before his tube comes down. His smoke
+  (ElfGhostSmoke, DarkBurst) is purple and kept in color in the grey scene (villain walker + `ElfSplineWalker.Bursts`
+  on the DarkSantaColor layer). Tube more visible: lighter purple glass (alpha 0.55, purple emission), neon purple
+  rings between the black bands, purple lights inside. Malfunction: belt tiles also rock from side to side (one end
+  up, the other down, out of phase) on top of the sideways sway (`_tileRestRotation`).
+- Round 12: Santa intro (2-4 screens, `ElfGameSantaIntro.cs`), between the tutorial and the countdown (adds
+  SantaIntroSeconds = `_santaIntroSpeech` + 4.6 s to the intro): Fireplace_pipe_001 chimney (`_chimneyPrefab`) comes
+  down over the socle, one copy of the Santa (Role Santa walker) per screen drops on the socle facing its camera, seen
+  only by it (beginCameraRendering toggles renderers), "Ho ho ho!" (SantaLaugh, else the villain's clip at pitch 1),
+  SantaIntro.controller (WaveHello then idle); `ElfHud.SetSpeech` bubble over the belt (SANTA_HELP + gift icon) for
+  `_santaIntroSpeech` s, then Santa goes back up the chimney and the bubble spins / shrinks into it.
+  Round 13: chimney flipped (white end down), Santa x1.3, white smoke when he drops / goes back up (slower: 0.9 s / 1.8 s), cartoon chimney bulge (ChimneyBulge), lights other than the socle's dimmed to 25% meanwhile (DimLightsForSanta, player lights via _lightDim).
+  Round 14: ceremony (2-4 screens): CeremonySanta comes down his chimney beside the socle (lights dimmed, smoke, bulge), lights back, SANTA_THANKS bubble 6 s, dances (SantaCelebrate.controller, looping Santa_Celebrate.anim) until the end. End board smaller (W 640) with a bigger score (320%).
+  Round 15: 1-screen Santa intro / ceremony at scene points 'Santa Intro Spot' / 'Santa Ceremony Spot' (children of the workshop; SantaPoint). Villain = alien: DarkGhost.prefab rebuilt with Mascot_007 (Color.mat), green skin body (DarkGhost_Body), face, no gloves / pants / shoes; villain theme green (smoke, bursts, aura, trail, tube glass / neon / lights), tube bands and nozzle chrome.
+  Round 16: role switch (ElfGameSwitch.cs, once at _switchTime 60 s, waits for the other events and they wait for it): belt flow ramps to 0 (_switchRamp, _flow scales belt / toys / spawn), 'Switch stations!', each screen's elves turn, crouch and jump to the next station (last -> first: big leap), stations rebuilt with ElfStation.SetMembers (scores follow the players), boards / player lights / _byTrampoline rebuilt, belt ramps back. Alien: smoke alpha 0.22, 1-screen alien arrives by tube at the single point of its path (no walk); UFO beam (green cone mesh, floor glow, spot light) while he floats down / is lifted up.
+  Round 17: 1-screen Santa Intro Spot left by the spawner machine (2, 0, -4.2). Volumes from MM_SkippingRope (CordeSounds.asset): music 0.35, sfx master 0.8, Jump 0.175, Land 0.45, Join 0.3, Missed 0.6, GiftDelivered 0.15, UnfinishedLoaded 0.5, Spawn 0.45, Countdown / Go / TimeUp 0.9, Ceremony 1. 1 screen: players on steps 1-3 only (claw = bot, also with 1-2 players), the role switch skips the claw there.
+  Round 18: background Santas (decor SantaIdle Santa, waiting event Santa) hidden while another Santa is on stage (SetBackgroundSantas: intro, golden event, ceremony; the decor one without smoke, hidden from the start when there is an intro and back once the intro Santa left); warm spot light on the intro / ceremony Santas (SantaSpot); FindWalker also finds a hidden waiting Santa.
+  Round 19: ghost toys prefilled while loading and still until the countdown (_lineFrozen: no hitch); template GameDuration set after setup (includes Santa intro); ceremony results last 11.5 s with Santa (PodiumSeconds); crown pops in / out (TickCrown); smooth turn during the seat switch; top light + front spot on Santas (also the golden-event Santa at the belt). ElfVideoCapture (editor tool: Screen cameras -> JPG frames at fixed fps, tiled for several screens; ffmpeg to mp4). Builds: Builds/MMElvesWorkshop (from a saved copy of the open GameScene).
+  Round 20: spawner waits while a toy sits at its spot (thrown boxes / golden gifts no longer overlap new boxes); FreeBeltS keeps clear of the spawner and uses the belt flow; Santa top light under the chimney mouth, in front (chimney not lit).
+  Round 21: elves' celebration re-applied every frame (KeepCelebrating: the Animator loses its parameters when re-enabled). 2-4 screen ceremony: one straight row across the view level with the socle centre (no elf hides another), gap for the pile, best ranks in the middle, Santa at the end of the left side; step / scale fitted to the camera width (ROW_STEP, SANTA_SLOTS, _ceremonyScale). 4-screen tests: 8 players, 2 per screen (trampoline C on screen 1); base config unchanged.
+  Round 22: camera focus (ElfGameCameraFocus.cs, 2-4 screens with socle): each screen camera rises (_focusRise) and turns / dives toward Santa's intro (socle), the visible villain, the golden Santa or the vacuum over the socle, at most _focusMaxTurn (35) degrees from its game direction, blended over _focusSeconds, then back. Speech bubble spins as it shrinks.
+  Round 23: Santa intro with 2-3 screens: a camera whose neighbour quarter of the ring is free watches from there (IntroCamOffset, +-quarter of the ring path), travels there at the intro start (IntroCamTravel 1.6 s) and back sideways along the ring when Santa leaves (2.8 s); each intro Santa faces that spot. Cameras without a free neighbour keep the focus turn.
+  Round 24: 2 screens on the ring (ElfGameOpposite.cs, _oppositeLines): lines face to face (screen 2 on the 3rd quarter: Quarter(), ScreenOf, _endX), teams: screen 1 carve x2 + paint, screen 2 paint + wrap x2 + claw bot (one Paint team over both screens, lanes); belt speeds up x_gapSpeed (4) in the empty quarters (SpeedMult). Ring cameras centre on the players' machines (a bot-only claw is left out). Intro free-quarter offset uses the quarters.
+  Round 25: ring golden event (ElfGameSantaChimney.cs): no Santa spline / waiting Santa on the ring; the chimney comes down over the socle, one upside-down Santa per camera leans out to the chest, waves (SantaIntro.controller) and goes back in; golden gifts fly from the chimney (bulge + smoke each) in an arc with a golden trail to the belt start (_goldenFlight 1.8 s, _goldenFlightScale 1.8) for _santaDuration; cameras focus on the chimney (_chimneyFocus).

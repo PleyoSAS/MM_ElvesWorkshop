@@ -12,13 +12,16 @@ public partial class ElfGame
     [Tooltip("Ring / terraces: socle in the middle of the hall where the claws throw the gifts (empty: sleighs).")]
     [SerializeField] Transform _giftSocle;
 
-    const float PILE_CELL = 0.74f, PILE_LAYER_H = 0.66f; // a parked gift: 75% of the raw box size
+    [Tooltip("2-4 screens: size of the gifts on the socle pile (x the parked size, 75% of a raw box).")]
+    [SerializeField] float _pileGiftScale = 1.6f;
+    float PILE_CELL => 0.74f * _pileGiftScale;
+    float PILE_LAYER_H => 0.66f * _pileGiftScale;
     readonly List<Vector3> _pileSpots = new List<Vector3>();
     const float FLIGHT_SECONDS = 1f, FLIGHT_ARC = 5f;
     Transform _giftPile;
     float _pileRadius;
     int _pileCount;
-    bool _prefilled, _lineLive;
+    bool _prefilled, _lineLive, _lineFrozen = true;
 
     class Flight { public ElfToy Toy; public Vector3 From, Local; public float T; }
     readonly List<Flight> _flights = new List<Flight>();
@@ -52,7 +55,7 @@ public partial class ElfGame
     void BuildPileSpots()
     {
         List<KeyValuePair<float, Vector3>> spots = new List<KeyValuePair<float, Vector3>>();
-        for (int layer = 0; layer < 12; layer++)
+        for (int layer = 0; layer < 24; layer++)
         {
             float r = _pileRadius - layer * PILE_CELL * 0.5f;
             if (r < PILE_CELL * 0.5f) break;

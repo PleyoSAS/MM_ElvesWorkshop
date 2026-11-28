@@ -8,6 +8,8 @@ public class ElfSound
     [Range(0f, 1f)] public float Volume = 0.8f;
     [Tooltip("Random pitch change at each play (0 = always the same).")]
     [Range(0f, 0.3f)] public float PitchVariation = 0.05f;
+    [Tooltip("Base pitch (below 1: deeper, slower).")]
+    [Range(0.3f, 2f)] public float Pitch = 1f;
 }
 
 /// <summary>Every sound effect of the game, by action (ElfGame > Sounds).</summary>
@@ -48,6 +50,19 @@ public class ElfSoundSet
     [Tooltip("Looped during the whole malfunction.")]
     public ElfSound MalfunctionLoop = new ElfSound();
     public ElfSound Spark = new ElfSound();
+    [Header("Villain event (le méchant)")]
+    public ElfSound DarkSantaLaugh = new ElfSound();
+    [Tooltip("The box lands on the belt.")]
+    public ElfSound HazardDrop = new ElfSound();
+    [Tooltip("The box is loaded in a sleigh (it beeps).")]
+    public ElfSound HazardLoaded = new ElfSound();
+    [Tooltip("The glass tube sucks the sleigh empty.")]
+    public ElfSound Vacuum = new ElfSound();
+    [Header("Santa event (golden gifts)")]
+    [Tooltip("Santa's \"Ho ho ho!\".")]
+    public ElfSound SantaLaugh = new ElfSound();
+    [Tooltip("A golden gift lands on the belt.")]
+    public ElfSound GoldenDrop = new ElfSound();
 }
 
 /// <summary>Sound effects player: a small pool of 2D sources (several sounds at once, each with its own pitch) and
@@ -83,7 +98,7 @@ public partial class ElfGame
         }
         AudioSource source = _sfxPool[_sfxNext];
         _sfxNext = (_sfxNext + 1) % _sfxPool.Length;
-        source.pitch = 1f + Random.Range(-sound.PitchVariation, sound.PitchVariation);
+        source.pitch = sound.Pitch + Random.Range(-sound.PitchVariation, sound.PitchVariation);
         source.PlayOneShot(sound.Clip, sound.Volume * _sfxVolume);
     }
 

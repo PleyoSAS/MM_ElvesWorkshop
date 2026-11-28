@@ -21,6 +21,21 @@ public class ElfAvatar
     float _airTime = -1f, _airDuration = 0.5f, _squash, _press, _height, _badgeY, _glow;
     Material _capMaterial;
     Light _capLight;
+    TrailRenderer _trail;
+    Transform _capLetter;
+    Renderer _capRenderer;
+    ElfLandBend _bend;
+
+    void PlaceCapLetter()
+    {
+        if (_capLetter == null || _cap == null) return;
+        if (_capRenderer == null) _capRenderer = _cap.GetComponent<Renderer>();
+        Bounds b = _capRenderer.bounds;
+        _capLetter.position = new Vector3(b.center.x, b.max.y + 0.01f, b.center.z); // centre of the cap
+    }
+    /// <summary>"Jump to play" pill at the elf's chest (where the absent elf would stand), low enough to never be hidden
+    /// by the tutorial card at the top of the screen.</summary>
+    float SignY => _height * 0.6f;
     Color _color;
     static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
     int _jumpPick = -1;
@@ -84,10 +99,28 @@ public class ElfAvatar
             _crown.transform.localPosition = new Vector3(0f, _height + 0.05f, 0f);
             _crown.transform.localScale = Vector3.one * 1.1f;
             _crown.SetActive(false);
-            _badgeY = _height + 0.75f;
-            _badge = ElfArt.Badge(Root, new Vector3(0f, _badgeY, -0.3f), letter, color);
+            // The player's letter is on the front of the jump button (no badge over the head any more).
+            if (_cap != null && _cap.GetComponent<Renderer>() != null)
+            {
+                Transform button = _cap.parent;
+                Bounds cb = _cap.GetComponent<Renderer>().bounds;
+                // On the cap's front edge (below it, the machine top would hide it), leaning back a little.
+                // White letter lying flat on the cap (the colored cap is its background); follows the cap when pressed.
+                _capLetter = ElfArt.Label(button, Vector3.zero, letter, 8f, Color.white).transform;
+                _capLetter.name = "CapLetter";
+                _capLetter.rotation = button.rotation * Quaternion.Euler(90f, 0f, 0f);
+                // Stretched along the depth: seen from the low camera, a flat letter looks squashed.
+                _capLetter.localScale = new Vector3(1f, 1.15f, 1f) / Mathf.Max(0.001f, button.lossyScale.x);
+                PlaceCapLetter();
+            }
+            // Jump trail (light, player color) behind the elf while in the air.
+            GameObject trailHolder = new GameObject("JumpTrail");
+            trailHolder.transform.SetParent(_body, false);
+            trailHolder.transform.localPosition = new Vector3(0f, _height * 0.45f, 0.15f);
+            _trail = ElfArt.Trail(trailHolder, _height * 0.32f, 0.22f, new Color(color.r, color.g, color.b, 0.35f), Color.Lerp(color, Color.white, 0.5f));
+            _trail.emitting = false;
             // Absent player: only this pill stays (letter in the player color).
-            _sign = ElfArt.Pill(Root, new Vector3(0f, _height + 1.65f, -0.3f), $"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{letter}</color>  {ElfLoc.Get("JUMP_TO_PLAY")}", 5.4f);
+            _sign = ElfArt.Pill(Root, new Vector3(0f, SignY, -0.3f), $"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{letter}</color>  {ElfLoc.Get("JUMP_TO_PLAY")}", 5.4f);
         }
         _renderers = _body.GetComponentsInChildren<Renderer>(true);
         if (!robot)
@@ -126,6 +159,7 @@ public class ElfAvatar
         {
             _anim.applyRootMotion = false;
             _anim.runtimeAnimatorController = a.ElfController;
+            _bend = m.AddComponent<ElfLandBend>(); // knees bent at each landing
             if (_anim.isHuman)
             {
                 // Pointy elf ears on the head bone.
@@ -133,18 +167,54 @@ public class ElfAvatar
                 if (head != null)
                 {
                     float s = _height / 3.2f;
+                    // In the elf's own frame (its station may be turned on the ring map, not along the world axes).
+                    Quaternion facing = _body.rotation;
+                    Matrix4x4[] ears = new Matrix4x4[2];
                     for (int side = -1; side <= 1; side += 2)
-                    {
-                        GameObject ear = ElfArt.Prim(PrimitiveType.Sphere, _body, Vector3.zero, new Vector3(0.16f, 0.62f, 0.28f) * s, Skin, "Ear");
-                        // In the elf's own frame (its station may be turned on the ring map, not along the world axes).
-                        Quaternion facing = _body.rotation;
-                        ear.transform.position = head.position + facing * new Vector3(side * 0.66f * s, 0.32f * s, 0f);
-                        ear.transform.rotation = facing * Quaternion.Euler(0f, 0f, -side * 55f);
-                        ear.transform.SetParent(head, true);
-                    }
+                        ears[(side + 1) / 2] = Matrix4x4.TRS(head.position + facing * new Vector3(side * 0.66f * s, 0.32f * s, 0f),
+                            facing * Quaternion.Euler(0f, 0f, -side * 55f), new Vector3(0.16f, 0.62f, 0.28f) * s * _body.lossyScale.x);
+                    SkinEars(m.transform, head, ears);
                 }
             }
         }
+    }
+
+    /// <summary>Both ears as one mesh skinned to the head bone, like the face, hair and hat: they move and deform exactly
+    /// with the head (turns, jump stretch, landing squash). Ears: sphere placements in world space, head in its pose now.</summary>
+    void SkinEars(Transform model, Transform head, Matrix4x4[] ears)
+    {
+        GameObject probe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        Mesh sphere = probe.GetComponent<MeshFilter>().sharedMesh;
+        Object.Destroy(probe);
+        GameObject go = new GameObject("Ears");
+        go.transform.SetParent(model, false);
+        Matrix4x4 toLocal = go.transform.worldToLocalMatrix;
+        Vector3[] sv = sphere.vertices, sn = sphere.normals;
+        int[] st = sphere.triangles;
+        List<Vector3> verts = new List<Vector3>(), normals = new List<Vector3>();
+        List<int> tris = new List<int>();
+        foreach (Matrix4x4 ear in ears)
+        {
+            Matrix4x4 m = toLocal * ear;
+            int start = verts.Count;
+            for (int i = 0; i < sv.Length; i++) { verts.Add(m.MultiplyPoint3x4(sv[i])); normals.Add(m.inverse.transpose.MultiplyVector(sn[i]).normalized); }
+            foreach (int t in st) tris.Add(start + t);
+        }
+        Mesh mesh = new Mesh { name = "ElfEars" };
+        mesh.SetVertices(verts);
+        mesh.SetNormals(normals);
+        mesh.SetTriangles(tris, 0);
+        BoneWeight[] weights = new BoneWeight[verts.Count];
+        for (int i = 0; i < weights.Length; i++) weights[i] = new BoneWeight { boneIndex0 = 0, weight0 = 1f };
+        mesh.boneWeights = weights;
+        mesh.bindposes = new[] { head.worldToLocalMatrix * go.transform.localToWorldMatrix };
+        mesh.RecalculateBounds();
+        SkinnedMeshRenderer r = go.AddComponent<SkinnedMeshRenderer>();
+        r.sharedMesh = mesh;
+        r.bones = new[] { head };
+        r.rootBone = head;
+        r.sharedMaterial = ElfArt.Mat(Skin);
+        r.updateWhenOffscreen = true;
     }
 
     void BuildRobot()
@@ -204,11 +274,39 @@ public class ElfAvatar
     /// <summary>Lights the jump button up (the station machine just transformed a toy).</summary>
     public void Glow() { if (_active) _glow = 1f; }
 
-    public void SetCrown(bool on) { if (_crown != null && _crown.activeSelf != on) _crown.SetActive(on); }
+    /// <summary>Crown of the leading team: pops in (springy, spinning) and shrinks away when lost.</summary>
+    public void SetCrown(bool on) { _crownOn = on; }
+    bool _crownOn;
+    float _crownK;
+
+    void TickCrown(float deltaTime, float time)
+    {
+        if (_crown == null) return;
+        _crownK = Mathf.MoveTowards(_crownK, _crownOn ? 1f : 0f, deltaTime / (_crownOn ? 0.45f : 0.3f));
+        bool show = _crownK > 0.001f;
+        if (_crown.activeSelf != show) _crown.SetActive(show);
+        if (!show) return;
+        float k = _crownK;
+        // Ease out back (overshoots, settles); a spin while popping, then a slow sway.
+        float s = _crownOn ? 1f + 2.70158f * Mathf.Pow(k - 1f, 3f) + 1.70158f * Mathf.Pow(k - 1f, 2f) : k * k;
+        _crown.transform.localScale = Vector3.one * 1.1f * Mathf.Max(0f, s);
+        _crown.transform.localPosition = new Vector3(0f, _height + 0.05f + (1f - k) * 0.6f, 0f);
+        _crown.transform.localRotation = Quaternion.Euler(0f, (1f - k) * 360f + Mathf.Sin(time * 2f) * 8f, 0f);
+    }
 
     public void Celebrate()
     {
-        if (_active && _anim != null && _anim.runtimeAnimatorController != null) _anim.SetBool(CelebrateHash, true);
+        _celebrating = true;
+        KeepCelebrating();
+    }
+    bool _celebrating;
+
+    /// <summary>The Animator forgets its parameters when its object is turned off and on again (the elf fading back in,
+    /// moving to the ceremony): the celebration is applied again every frame.</summary>
+    void KeepCelebrating()
+    {
+        if (!_celebrating || _anim == null || _anim.runtimeAnimatorController == null || !_anim.isActiveAndEnabled) return;
+        if (!_anim.GetBool(CelebrateHash)) _anim.SetBool(CelebrateHash, true);
     }
 
     /// <summary>Fade in / out: transparent copies of the materials while fading, the opaque ones back once done.</summary>
@@ -269,6 +367,7 @@ public class ElfAvatar
         _airTime = -1f;
         _squash = 1f;
         _press = 1f;
+        if (_bend != null) _bend.Land();
         if (_anim == null || _anim.runtimeAnimatorController == null || _jumpPick < 0) return;
         Vector2 air = JUMP_AIR[_jumpPick];
         _anim.SetFloat(JumpSpeedHash, 1f);
@@ -281,6 +380,8 @@ public class ElfAvatar
     {
         UpdateFade(deltaTime);
         TickMotion(deltaTime, time);
+        TickCrown(deltaTime, time);
+        KeepCelebrating();
     }
 
     void TickMotion(float deltaTime, float time)
@@ -299,11 +400,13 @@ public class ElfAvatar
         _squash = Mathf.MoveTowards(_squash, 0f, deltaTime * 3.5f);
         _press = Mathf.MoveTowards(_press, 0f, deltaTime * 4f);
         _body.localPosition = new Vector3(0f, y - _press * 0.12f, 0f);
-        // Squashed at the landing, then a springy rebound.
-        float sq = (IsRobot ? 0.2f : 0.3f) * _squash * Mathf.Cos((1f - _squash) * Mathf.PI * 2.5f);
+        if (_trail != null) _trail.emitting = _airTime >= 0f && _active && _alpha > 0.9f;
+        // Squashed at the landing, then a springy rebound (light on the elves: their knees bend, ElfLandBend).
+        float sq = (IsRobot ? 0.2f : _bend != null ? 0.08f : 0.3f) * _squash * Mathf.Cos((1f - _squash) * Mathf.PI * 2.5f);
         float wide = 1f + sq * 0.6f - stretch * 0.45f;
         _body.localScale = new Vector3(wide, 1f - sq + stretch, wide);
         if (_cap != null && _active) _cap.localPosition = new Vector3(0f, 0.06f - _press * 0.14f, 0f); // the shown avatar drives the shared button
+        PlaceCapLetter();
         if (_badge != null) _badge.transform.localPosition = new Vector3(0f, _badgeY + y, -0.3f); // follows the jump
         if (_capMaterial != null && (_glow > 0f || _capLight.enabled))
         {
@@ -313,6 +416,6 @@ public class ElfAvatar
             _capLight.intensity = _glow * 18f;
         }
         if (_sign != null && _sign.activeSelf)
-            _sign.transform.localPosition = new Vector3(0f, _height + 1.65f + Mathf.Sin(time * 3f) * 0.12f, -0.3f);
+            _sign.transform.localPosition = new Vector3(0f, SignY + Mathf.Sin(time * 3f) * 0.12f, -0.3f);
     }
 }

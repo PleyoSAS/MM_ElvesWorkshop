@@ -24,6 +24,14 @@ public static class ElfIcons
         return sprites;
     }
 
+
+    /// <summary>Dark Santa's trap (hazard box) and the black gift it becomes once wrapped.</summary>
+    public static Sprite[] Traps(GameObject hazardPrefab)
+    {
+        ElfAssets a = ElfArt.Assets;
+        GameObject gift = a != null && a.Presents != null && a.Presents.Length > 0 ? a.Presents[0] : null;
+        return new[] { Shot(hazardPrefab, null, 256), Shot(gift, ElfArt.Mat(new Color(0.1f, 0.1f, 0.12f)), 256) };
+    }
     static Sprite Shot(GameObject prefab, Material replace, int size)
     {
         if (prefab == null) return null;
@@ -105,7 +113,7 @@ public static class ElfIcons
         bool any = false;
         foreach (Renderer r in root.GetComponentsInChildren<Renderer>())
         {
-            if (r is ParticleSystemRenderer || r.GetComponent<TMPro.TMP_Text>() != null || IsFrame(r.transform, root)) continue;
+            if (r is ParticleSystemRenderer || r is TrailRenderer || r.GetComponent<TMPro.TMP_Text>() != null || IsFrame(r.transform, root)) continue;
             if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
         }
         float aspect = (float)width / height;
