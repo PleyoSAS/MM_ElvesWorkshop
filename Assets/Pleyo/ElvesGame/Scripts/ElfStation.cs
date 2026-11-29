@@ -263,11 +263,12 @@ public class ElfStation
     public Vector3 StandWorld(int i, int n) { return Root.TransformPoint(StandPosition(SlotX(i, n))); }
 
     /// <summary>The players of this station and their state (role switch: they move to the next station).</summary>
-    public class MemberBlock { public List<int> Members; public int[] Scores; public bool[] Active; public float[] LastSeen, LastLand; }
+    /// Processed: the toys of this machine go with its players (team scores and crowns stay theirs).
+    public class MemberBlock { public List<int> Members; public int[] Scores; public bool[] Active; public float[] LastSeen, LastLand; public int Processed; public bool Crown; }
 
     public MemberBlock TakeMembers()
     {
-        return new MemberBlock { Members = new List<int>(Members), Scores = (int[])MemberScore.Clone(), Active = (bool[])_active.Clone(), LastSeen = (float[])_lastSeen.Clone(), LastLand = (float[])_lastLand.Clone() };
+        return new MemberBlock { Members = new List<int>(Members), Scores = (int[])MemberScore.Clone(), Active = (bool[])_active.Clone(), LastSeen = (float[])_lastSeen.Clone(), LastLand = (float[])_lastLand.Clone(), Processed = Processed, Crown = Avatars.Count > 0 && Avatars[0].CrownOn };
     }
 
     /// <summary>Role switch: these players now run this station (new buttons, elves, lights; scores kept).</summary>
@@ -282,6 +283,7 @@ public class ElfStation
         Members.AddRange(block.Members);
         int n = Members.Count;
         MemberScore = block.Scores;
+        Processed = block.Processed;
         _active = block.Active;
         _lastSeen = block.LastSeen;
         _lastLand = block.LastLand;
@@ -295,6 +297,7 @@ public class ElfStation
             Transform cap = AddButton(Root, x, _memberColors[i]);
             avatar.Build(Root, StandPosition(x), _memberColors[i], _game.GetPlayerLetter(Members[i]), false, cap);
             if (_active[i]) avatar.ShowNow();
+            avatar.SetCrownNow(block.Crown); // kept on landing (no new pop)
             Avatars.Add(avatar);
             if (_lightsRoot != null) _lights[i] = ElfArt.Prim(PrimitiveType.Sphere, _lightsRoot, new Vector3(0f, i * 0.55f, 0f), Vector3.one * 0.45f, ElfArt.Grey(_memberColors[i]), "Light");
             if (cap != null) _buttons.Add(cap.parent.gameObject);

@@ -16,7 +16,7 @@ public class ElfSantaFlight : MonoBehaviour
     public Material Sky;
     [Tooltip("Flying sleigh (Santa in it), moved along Path.")]
     public Transform Sleigh;
-    [Tooltip("Points of the flight, in order: the last ones far away (the sleigh shrinks out of sight).")]
+    [Tooltip("Points of the flight, in order: the last one off the screen (the sleigh flies out of the frame).")]
     public Transform Path;
     [Tooltip("Tops of the chimneys: a gift falls into each when the sleigh passes over it.")]
     public Transform[] Chimneys;
@@ -29,6 +29,8 @@ public class ElfSantaFlight : MonoBehaviour
     public float BobHeight = 0.35f;
     public float BobSpeed = 0.9f;
     public float SwayAngle = 6f;
+    [Tooltip("Scale of the sleigh at the end of the dash away (1: same size, it just leaves the screen).")]
+    public float AwayScale = 1f;
     [Tooltip("How much the sleigh turns toward the depth when its path goes away from the camera (0: always side-on).")]
     [Range(0f, 1f)] public float DepthTurn = 0.25f;
     [Tooltip("Seconds of the whole scene (the white fade included).")]
@@ -111,9 +113,9 @@ public class ElfSantaFlight : MonoBehaviour
                 float wave = t * BobSpeed * Mathf.PI * 2f;
                 Sleigh.position = position + Vector3.up * Mathf.Sin(wave) * BobHeight;
                 Sleigh.rotation = heading * Quaternion.Euler(-Mathf.Cos(wave) * SwayAngle * 0.5f, 0f, Mathf.Sin(wave * 0.5f + 0.6f) * SwayAngle);
-                // It shrinks a little faster than the distance in the dash away (cartoon).
+                // Scale in the dash away (1: the sleigh just flies off the screen; below 1 it shrinks as if going far).
                 float away = Mathf.Clamp01((Time01 - OverHouses) / (1f - OverHouses));
-                Sleigh.localScale = scale * Mathf.Lerp(1f, 0.6f, away * away);
+                Sleigh.localScale = scale * Mathf.Lerp(1f, AwayScale, away * away);
             }
             // A gift falls into each chimney the sleigh passes over (aimed so it lands as the sleigh is just past it).
             for (int i = 0; i < dropped.Length; i++)

@@ -21,6 +21,8 @@ public class ElfOccluders
         {
             if (r == null) continue;
             Bounds b = r.bounds;
+            // Right at the camera (it travels along the ring for the role switch): would fill the screen.
+            if (b.SqrDistance(eye) < 16f) { set.Add(r); continue; }
             foreach (Vector3 target in targets)
             {
                 Vector3 to = target - eye;

@@ -276,6 +276,9 @@ public class ElfAvatar
 
     /// <summary>Crown of the leading team: pops in (springy, spinning) and shrinks away when lost.</summary>
     public void SetCrown(bool on) { _crownOn = on; }
+    /// <summary>Crown at once, without the pop (role switch: a new elf for a player who already has it).</summary>
+    public void SetCrownNow(bool on) { _crownOn = on; _crownK = on ? 1f : 0f; }
+    public bool CrownOn => _crownOn;
     bool _crownOn;
     float _crownK;
 

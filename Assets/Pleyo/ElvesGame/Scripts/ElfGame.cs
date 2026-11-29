@@ -1016,18 +1016,25 @@ public partial class ElfGame : MonoBehaviour
             for (int p = 0; p < screenPlayers.Count; p++) { letters[p] = GetPlayerLetter(screenPlayers[p]); colors[p] = GetPlayerColor(screenPlayers[p]); }
             hud.BuildTutorial(letters, colors, stepIcons, trapIcons);
             // Decor between this camera and its part of the line is hidden for it only.
-            List<Vector3> targets = new List<Vector3>();
-            for (float ts = Quarter(s) * _screenWidth + 1f; ts < Mathf.Min((Quarter(s) + 1) * _screenWidth, _endX + 1f); ts += 2f)
-            {
-                foreach (float h in new[] { 0.3f, 4f, 8f }) targets.Add(ElfPath.Point(ts, new Vector3(0f, _beltY + h, 0f)));
-                targets.Add(ElfPath.Point(ts, new Vector3(0f, 1f, -2.5f))); // sleighs, boards
-            }
-            _occluders.Build(cam, _decor, targets);
+            _occluders.Build(cam, _decor, OccluderTargets(Quarter(s) * _screenWidth + 1f, Mathf.Min((Quarter(s) + 1) * _screenWidth, _endX + 1f)));
             _huds.Add(hud);
         }
     }
 
 
+
+    /// <summary>Gameplay points of the line between path distances from and to (belt, machines, elves, sleighs, boards):
+    /// the decor cutting the rays from a camera to them is hidden for that camera.</summary>
+    List<Vector3> OccluderTargets(float from, float to)
+    {
+        List<Vector3> targets = new List<Vector3>();
+        for (float ts = from; ts < to; ts += 2f)
+        {
+            foreach (float h in new[] { 0.3f, 4f, 8f }) targets.Add(ElfPath.Point(ts, new Vector3(0f, _beltY + h, 0f)));
+            targets.Add(ElfPath.Point(ts, new Vector3(0f, 1f, -2.5f))); // sleighs, boards
+        }
+        return targets;
+    }
 
     /// <summary>1-screen map: x of the right edge of the camera view along the belt (16:9 display).</summary>
     float VisibleBeltEnd()
