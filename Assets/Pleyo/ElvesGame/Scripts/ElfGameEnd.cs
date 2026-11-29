@@ -22,6 +22,16 @@ public partial class ElfGame
     static readonly float[] PODIUM_X = { 0f, -3.3f, 3.3f, 6.6f }; // 1st in the middle, 2nd left, 3rd right, 4th
     static readonly Color[] PODIUM_COLORS = { new Color(1f, 0.78f, 0.15f), new Color(0.78f, 0.8f, 0.85f), new Color(0.8f, 0.5f, 0.25f), new Color(0.55f, 0.36f, 0.2f) };
 
+    [Header("Santa flight (before the ceremony)")]
+    [Tooltip("Short scene of Santa flying over the houses (scene SantaFlight, loaded additively at the end of the play), between \"Time's up!\" and the ceremony.")]
+    [SerializeField] bool _santaFlight = true;
+    [SerializeField] string _santaFlightScene = "SantaFlight";
+    ElfSantaFlight _flight;
+    bool _flightOver, _flightStarted;
+    float _flightSeconds;
+    readonly List<CameraClearFlags> _flightFlags = new List<CameraClearFlags>();
+    readonly List<float> _flightFov = new List<float>();
+
     float _endTime, _nextConfetti;
     bool _podiumBuilt, _irisSound;
     readonly List<Vector3> _podiumSpots = new List<Vector3>();
@@ -40,16 +50,18 @@ public partial class ElfGame
             // A malfunction still running stops: lights, belt and spawner back to normal.
             if (MalfunctionActive) { _malfunctionEnd = -1f; MalfunctionStrength = 0f; _spawnerPop?.SetShake(0f); if (_alarm != null) _alarm.enabled = false; StopTremor(); SetSfxLoop(null, false); }
             for (int i = 0; i < _stations.Count; i++) _stations[i].Celebrate();
+            LoadSantaFlight();
         }
         _endTime += dt;
-        float t = _endTime, podiumStart = END_PAUSE + END_WHITE_IN;
+        float t = _endTime, flightStart = END_PAUSE + END_WHITE_IN;
         float white = 0f, iris = 1f, gauge = -1f;
         if (t < END_PAUSE) { message = ElfLoc.Get("TIME_UP"); big = true; }
-        else if (t < podiumStart) white = (t - END_PAUSE) / END_WHITE_IN;
+        else if (t < flightStart) white = (t - END_PAUSE) / END_WHITE_IN;
+        else if (!_flightOver) white = UpdateSantaFlight(t - flightStart);
         else
         {
             if (!_podiumBuilt) BuildPodium();
-            float p = t - podiumStart;
+            float p = t - flightStart - _flightSeconds;
             white = 1f - p / END_WHITE_OUT;
             gauge = Mathf.Clamp01(1f - p / PodiumSeconds);
             if (p >= PodiumSeconds) { iris = 1f - (p - PodiumSeconds) / IRIS_SECONDS; if (!_irisSound) { _irisSound = true; PlaySfx(_sounds.Iris); } }
