@@ -69,7 +69,8 @@ public class ElfSplineWalker : MonoBehaviour
                 tex.SetPixel(x, y, new Color(0f, 0f, 0f, Mathf.SmoothStep(1f, 0f, d)));
             }
         tex.Apply();
-        Material m = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+        Material m = ElfArt.NewMaterial(ElfArt.Assets != null ? ElfArt.Assets.UnlitBase : null, "Universal Render Pipeline/Unlit");
+        if (m == null) return;
         m.SetTexture("_BaseMap", tex);
         m.SetColor("_BaseColor", new Color(0f, 0f, 0f, ShadowOpacity));
         m.SetFloat("_Surface", 1f);

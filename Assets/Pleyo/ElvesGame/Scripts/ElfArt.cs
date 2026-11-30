@@ -26,9 +26,10 @@ public static class ElfArt
     {
         if (_materials.TryGetValue(color, out Material material) && material != null)
             return material;
+        if (_baseMaterial == null && Assets != null && Assets.LitBase != null) _baseMaterial = Assets.LitBase;
         if (_baseMaterial == null)
         {
-            // The default primitive material is URP Lit and is always in builds (Shader.Find may not be).
+            // Fallback only: in a build the default primitive material is not URP Lit (the elves' clothes were invisible).
             GameObject probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
             _baseMaterial = probe.GetComponent<Renderer>().sharedMaterial;
             Object.Destroy(probe);
@@ -57,16 +58,24 @@ public static class ElfArt
         return trail;
     }
 
+    /// <summary>New material copied from baseMaterial (an ElfAssets material, kept in builds), else on the shader found by
+    /// name (a shader only used from code is stripped from builds: null there).</summary>
+    public static Material NewMaterial(Material baseMaterial, string shaderName)
+    {
+        if (baseMaterial != null) return new Material(baseMaterial);
+        Shader shader = Shader.Find(shaderName);
+        return shader != null ? new Material(shader) : null;
+    }
+
     /// <summary>Unlit, alpha-blended, white (tinted by the vertex / particle color).</summary>
     public static Material TrailMaterial()
     {
         if (_trailMaterial == null)
         {
-            Shader unlit = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-            if (unlit == null) _trailMaterial = Transparent(Mat(Color.white)); // shader stripped from the build
+            _trailMaterial = NewMaterial(Assets != null ? Assets.ParticlesUnlitBase : null, "Universal Render Pipeline/Particles/Unlit");
+            if (_trailMaterial == null) _trailMaterial = Transparent(Mat(Color.white)); // shader stripped from the build
             else
             {
-                _trailMaterial = new Material(unlit);
                 _trailMaterial.SetColor("_BaseColor", Color.white);
                 _trailMaterial.SetFloat("_Surface", 1f);
                 _trailMaterial.SetFloat("_Blend", 0f);

@@ -16,6 +16,14 @@ public class ElfAssets : ScriptableObject
     [Tooltip("Elf height (meters, without the jump).")]
     public float ElfHeight = 3.2f;
 
+    [Header("Base materials (copied at runtime: Shader.Find and the default primitive material are not in builds)")]
+    [Tooltip("URP Lit, white: base of the colored runtime materials (ElfArt.Mat: elf clothes...).")]
+    public Material LitBase;
+    [Tooltip("URP Unlit, transparent: base of the blob shadows.")]
+    public Material UnlitBase;
+    [Tooltip("URP Particles/Unlit, transparent: base of the trails.")]
+    public Material ParticlesUnlitBase;
+
     [Header("Toys")]
     [Tooltip("Raw block coming out of the spawner machine.")]
     public GameObject RawBlock;

@@ -436,7 +436,7 @@ public partial class ElfGame
         trail.startWidth = 0.5f;
         trail.endWidth = 0f;
         trail.minVertexDistance = 0.05f;
-        Material m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+        Material m = new Material(ElfArt.TrailMaterial());
         m.SetColor("_BaseColor", new Color(0.7f, 0.95f, 1f, 1f));
         trail.sharedMaterial = m;
         trail.colorGradient = new Gradient

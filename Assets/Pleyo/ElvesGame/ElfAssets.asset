@@ -36,6 +36,9 @@ MonoBehaviour:
   - {fileID: -1532456528610276152, guid: 145f010ee07b45339188962e3c8d3f56, type: 3}
   ElfHat: {fileID: 4324725956384583524, guid: d2294e1765384e0399a8034835529c84, type: 3}
   ElfHeight: 3.2
+  LitBase: {fileID: 2100000, guid: 21733d7985044854d95ae2a7d2b6d4ce, type: 2}
+  UnlitBase: {fileID: 2100000, guid: 606f822509f76944e83f141a25489f9d, type: 2}
+  ParticlesUnlitBase: {fileID: 2100000, guid: c41796b7cf9cd3040a7ffefb30905801, type: 2}
   RawBlock: {fileID: 3810148002973527318, guid: 2507e3391f9d5f443b26d889334d12ec, type: 3}
   CarvedToys:
   - {fileID: 8589433130373931723, guid: 5cc76679dd872624ba5ca3a046f05249, type: 3}

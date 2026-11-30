@@ -46,6 +46,9 @@ public static class ElvesBuilder
         a.RawBlock = Load<GameObject>(Factory + "Prefabs/Props/BoxWooden.prefab");
         a.CarvedToys = new[] { Load<GameObject>(Furniture + "Prefabs/Props/Toy_05.prefab"), Load<GameObject>(Furniture + "Prefabs/Props/Toy_03.prefab") };
         a.Presents = Enumerable.Range(1, 6).Select(i => Load<GameObject>(Xmas + $"Present_00{i}.prefab")).Where(g => g != null).ToArray();
+        a.LitBase = CopyMat("LitBase", UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline != null ? UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline.defaultMaterial : null);
+        a.UnlitBase = TransparentMat("UnlitBase", "Universal Render Pipeline/Unlit");
+        a.ParticlesUnlitBase = TransparentMat("ParticlesUnlitBase", "Universal Render Pipeline/Particles/Unlit");
         a.UnpaintedWood = Mat("ToyWood", new Color(0.86f, 0.68f, 0.46f));
         a.CarvedMainColors = a.CarvedToys.Select(t => t != null ? ElfArt.MainColor(t) : Color.white).ToArray();
         a.PresentMainColors = a.Presents.Select(p => ElfArt.MainColor(p, true)).ToArray();
@@ -781,6 +784,37 @@ public static class ElvesBuilder
         m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
         m.SetColor("_BaseColor", color);
         m.SetFloat("_Smoothness", 0.35f);
+        AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    /// <summary>Saved copy of a material (base of runtime materials: kept in builds).</summary>
+    public static Material CopyMat(string name, Material source)
+    {
+        string path = MatDir + name + ".mat";
+        Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m != null || source == null) return m;
+        m = new Material(source) { name = name };
+        AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    /// <summary>Saved transparent (alpha blended) material on a shader otherwise only used from code (stripped from builds).</summary>
+    public static Material TransparentMat(string name, string shader)
+    {
+        string path = MatDir + name + ".mat";
+        Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m != null) return m;
+        m = new Material(Shader.Find(shader)) { name = name };
+        m.SetColor("_BaseColor", Color.white);
+        m.SetFloat("_Surface", 1f);
+        m.SetFloat("_Blend", 0f);
+        m.SetOverrideTag("RenderType", "Transparent");
+        m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        m.SetFloat("_ZWrite", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
         AssetDatabase.CreateAsset(m, path);
         return m;
     }
