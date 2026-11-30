@@ -262,6 +262,13 @@ public class ElfSplineWalker : MonoBehaviour
         SetWalking(false);
     }
 
+    /// <summary>Crossfades to a state of DarkSanta.controller (sneak intervention: "SneakWalk", "Pointing", "Plotting",
+    /// back to "Idle"); played in place, the caller moves him.</summary>
+    public void PlayState(string state, float fade = 0.25f)
+    {
+        if (_animator != null && _animator.runtimeAnimatorController != null) _animator.CrossFadeInFixedTime(state, fade);
+    }
+
     void SetWalking(bool on)
     {
         if (_animator != null && _animator.runtimeAnimatorController != null) _animator.SetBool(WalkingHash, on);

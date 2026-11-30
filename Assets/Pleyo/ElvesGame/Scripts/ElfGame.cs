@@ -246,6 +246,7 @@ public partial class ElfGame : MonoBehaviour
                 if (elapsed < 1.2f) { message = ElfLoc.Get("GO"); big = true; }
                 else if (remaining > 0f && remaining <= 3f) { message = Mathf.CeilToInt(remaining).ToString(); big = true; CountdownTick(Mathf.CeilToInt(remaining)); } // last 3 s
                 timer = $"{(int)remaining / 60}:{(int)remaining % 60:00}";
+                UpdateSneak(elapsed);
                 UpdateDarkSanta(elapsed);
                 if (_darkSantaTitle > 0f) { _darkSantaTitle -= dt; message = ElfLoc.Get("DARK_SANTA"); big = true; }
                 UpdateSantaEvent(elapsed);
@@ -265,6 +266,13 @@ public partial class ElfGame : MonoBehaviour
         TickFlights(dt);
         _spawnerPop?.Tick(dt);
         UpdatePlayerLights();
+        // Over the top HUD only: under an event title / message, and while the villain sneaks in (the top HUD fades out then).
+        bool titleUp = false;
+        foreach (ElfHud hud in _huds) if (hud != null && hud.MessageShown) titleUp = true;
+        // Also not while a glass tube is there: drawn again after it, an elf behind the tube would show over its glass.
+        KeepElvesOnTop(playing && !titleUp && !_sneakOnStage && _tubes.Count == 0);
+        _topAlpha = Mathf.MoveTowards(_topAlpha, _sneakOnStage ? 0f : 1f, Time.deltaTime / 0.4f);
+        foreach (ElfHud hud in _huds) if (hud != null) hud.SetTopAlpha(_topAlpha);
         TickMusic(dt, _endTime >= END_PAUSE);
         ElfToy.TickGlows(dt);
         if (_beltMaterial != null && _workshop != null)
@@ -465,6 +473,7 @@ public partial class ElfGame : MonoBehaviour
         ElfToy toy = new ElfToy();
         toy.Init(_world, _spawnX, _beltY, _spawned++ % 2);
         toy.SetGhost(!_lineLive);
+        if (_goldenRain) toy.MakeGolden(); // Santa at the belt: every new toy is golden too
         // Cartoon pop of the spawner and a burst of light where the box comes out.
         _spawnerPop?.Punch();
         PlaySfx(_sounds.Spawn);

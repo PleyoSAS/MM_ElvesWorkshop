@@ -51,8 +51,9 @@ public partial class ElfGame
         // Test: grey scene while he is on stage.
         float grey = _darkSantaDesaturate && _darkSantaActive && _darkSantaAnnounced ? 1f : 0f;
         if (grey > 0f || _desat > 0f) SetDesaturation(Mathf.MoveTowards(_desat, grey, Time.deltaTime / 0.8f));
-        if (!_darkSanta || _darkSantaStarted || elapsed < _darkSantaTime || _santaActive || MalfunctionActive || _roleSwitching) return; // waits for the other events
+        if (!_darkSanta || _darkSantaStarted || elapsed < _darkSantaTime || _santaActive || MalfunctionActive || _roleSwitching || _sneakActive) return; // waits for the other events
         _darkSantaStarted = true;
+        StopAlienWatching(); // he was watching from behind the window: leaves for his own event
         if (_santaWalker == null && _workshop != null) _santaWalker = FindWalker(ElfSplineWalker.WalkerRole.Villain);
         if (_santaWalker == null) return;
         if (_giftPile != null) { StartCoroutine(AlienHoverRoutine()); return; } // ring map: floats over the gift pile
@@ -187,21 +188,34 @@ public partial class ElfGame
 
     /// <summary>Nearest belt distance to s with no toy closer than a box and a half once the toys moved by "ahead".</summary>
     /// <summary>Strict: only within "range" of s, NaN when there is no gap there.</summary>
-    float FreeBeltS(float s, float ahead, float range = 6f, bool strict = false)
+    float FreeBeltS(float s, float ahead, float range = 6f, bool strict = false, bool reserve = true)
     {
-        float gap = ElfToy.BoxSize * 1.6f;
+        float gap = ElfToy.BoxSize * 2f;
+        float speed = Mathf.Max(0.01f, _beltSpeed * _flow);
+        float landing = Time.time + ahead / speed;
+        _dropsInFlight.RemoveAll(d => Time.time > d.y + 3f);
         int steps = Mathf.CeilToInt(range / 0.2f) * 2;
         for (int i = 0; i < steps; i++)
         {
             float c = s + (i % 2 == 0 ? 1f : -1f) * ((i + 1) / 2) * 0.2f;
             if (c < _spawnX + gap + 0.6f || c > _endX - 2f) continue; // clear of the spawner (new boxes come out there)
             bool free = true;
+            // Every toy on the belt (moving: where it will be when the box lands; held or stopped: where it is) and the
+            // boxes still flying to the belt (where they will be by then).
             foreach (ElfToy toy in _toys)
-                if (toy.IsMoving && Mathf.Abs(toy.X + ahead - c) < gap) { free = false; break; }
-            if (free) return c;
+                if (Mathf.Abs(toy.X + (toy.IsMoving ? ahead : 0f) - c) < gap) { free = false; break; }
+            if (free)
+                foreach (Vector2 d in _dropsInFlight)
+                    if (Mathf.Abs(d.x + speed * Mathf.Max(0f, landing - d.y) - c) < gap) { free = false; break; }
+            if (free) { if (reserve) _dropsInFlight.Add(new Vector2(c, landing)); return c; }
         }
-        return strict ? float.NaN : s;
+        if (strict) return float.NaN;
+        if (reserve) _dropsInFlight.Add(new Vector2(s, landing));
+        return s;
     }
+
+    // Boxes thrown / dropped onto the belt and still in the air: (belt distance, landing time).
+    readonly List<Vector2> _dropsInFlight = new List<Vector2>();
 
     float NearestBeltS(Vector3 p)
     {
@@ -233,6 +247,7 @@ public partial class ElfGame
     bool _vacuumBusy;
     const int PILE_VACUUM = 10; // gifts sucked from the socle pile per trap (several screens)
     int _pileTraps; // traps on the socle pile waiting for the tube (one pass for all)
+    int _pileVacuums; // tube passes over the socle pile this game (from the 2nd one: straight to it, no circling)
 
     /// <summary>Glass tube: comes down from the ceiling on the left of the sleighs, slides above the loaded sleigh,
     /// widens, sucks every gift of it (cartoon: up, spinning, shrinking), narrows and goes back up out of view.</summary>
@@ -293,18 +308,23 @@ public partial class ElfGame
         ParticleSystem soot = Soot(t0);
         bool atPile = sleigh == _giftPile;
         Vector3 target = new Vector3(above.x, hover, above.z);
-        if (atPile)
+        if (atPile && _pileVacuums++ > 0)
         {
-            // Socle (several screens): it circles around the pile once, then settles over it.
+            // Socle, 2nd pass or more: already seen searching, it comes down straight over the pile (shorter, so it is
+            // gone before the next event, e.g. Santa's golden gifts).
+        }
+        else if (atPile)
+        {
+            // Socle (several screens), 1st pass: it circles around the pile once, then settles over it.
             float radius = _pileRadius + 1.4f;
-            yield return Move(t0, t0.position, target + Vector3.right * radius, 0.5f, 1f, 1f);
-            for (float t = 0f; t < 1f; t += Time.deltaTime / 2.8f)
+            yield return Move(t0, t0.position, target + Vector3.right * radius, 0.35f, 1f, 1f);
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 1.9f)
             {
                 float a = Mathf.SmoothStep(0f, Mathf.PI * 2f, t);
                 t0.position = target + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * radius;
                 yield return null;
             }
-            yield return Move(t0, t0.position, target, 0.4f, 1f, 1f);
+            yield return Move(t0, t0.position, target, 0.3f, 1f, 1f);
         }
         else
         {
@@ -563,10 +583,10 @@ public partial class ElfGame
 
     /// <summary>The villain arrives through the glass tube (2-4 screens): the tube breaks through the roof above the first
     /// point of his path, widens, he drops out of it (dark smoke where he lands) and the tube goes back up.</summary>
-    IEnumerator TubeAppear(ElfSplineWalker walker)
+    IEnumerator TubeAppear(ElfSplineWalker walker, Vector3? at = null)
     {
         Transform g = walker.transform;
-        Vector3 spot = walker.Spline.Evaluate(0f);
+        Vector3 spot = at ?? walker.Spline.Evaluate(0f);
         float h = walker.Height, width = TubeWidth(walker);
         float mouth = spot.y + h + 1.2f, ceiling = spot.y + h + 18f;
         GameObject tube = BuildTube();
@@ -691,6 +711,15 @@ public partial class ElfGame
         spot.spotAngle = Mathf.Clamp(2f * Mathf.Atan2(bottom * 1.4f, height) * Mathf.Rad2Deg, 20f, 120f);
         spot.intensity = 60f;
         spot.shadows = LightShadows.None;
+        // Grey scene: the players' button caps are drawn again in color after it (color layer), which put them over the
+        // beam. The beam goes on that layer too, drawn after them (transparent pass), so a cap behind it stays behind.
+        // It is then drawn twice (grey, then in color): each draw at about half its opacity.
+        int colorLayer = LayerMask.NameToLayer(COLOR_LAYER);
+        if (_desat > 0f && colorLayer >= 0)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = colorLayer;
+            foreach (Material mat in new[] { m, gm }) { Color col = mat.GetColor("_BaseColor"); col.a *= 0.55f; mat.SetColor("_BaseColor", col); }
+        }
         return root;
     }
 
@@ -753,6 +782,7 @@ public partial class ElfGame
         _tubes.Clear();
         _vacuumQueue.Clear();
         _pileTraps = 0;
+        _pileVacuums = 0;
         _vacuumBusy = false;
         _darkSantaActive = false;
         _darkSantaAnnounced = false;

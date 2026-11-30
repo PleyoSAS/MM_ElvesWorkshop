@@ -120,10 +120,12 @@ public class ElfToy
 
     /// <summary>Glow-capable copies of the source materials; override replaces them all (unpainted wood); main + player
     /// recolor the model's main color.</summary>
-    static void SetMaterials(Renderer r, Material[] source, Material replace, Color? main, Color? player)
+    void SetMaterials(Renderer r, Material[] source, Material replace, Color? main, Color? player)
     {
         Material[] mats = new Material[source.Length];
-        for (int m = 0; m < mats.Length; m++) mats[m] = ElfArt.ToyMaterial(replace != null ? replace : source[m], main, player);
+        // Golden toy in a player's color (Santa's event): its other colors (ribbon, details) turn gold.
+        bool goldRest = IsGolden && player != null && player.Value != Gold;
+        for (int m = 0; m < mats.Length; m++) mats[m] = ElfArt.ToyMaterial(replace != null ? replace : source[m], main, player, goldRest);
         r.sharedMaterials = mats;
     }
 
@@ -467,9 +469,10 @@ public class ElfToy
         Bounds b = ElfArt.GetBounds(Root.gameObject);
         BoxCollider box = Root.gameObject.AddComponent<BoxCollider>();
         box.center = Root.InverseTransformPoint(b.center);
-        box.size = b.size * 0.9f;
+        box.size = b.size * 1.05f; // full size (0.9: they sank into each other before pushing)
         Rigidbody body = Root.gameObject.AddComponent<Rigidbody>();
         body.mass = 1f;
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         body.linearVelocity = ElfPath.Tangent(X) * beltSpeed + new Vector3(0f, 0.6f, 0f) + Random.insideUnitSphere * 0.3f;
         body.angularVelocity = Random.insideUnitSphere * 3f;
     }

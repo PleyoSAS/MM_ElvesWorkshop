@@ -32,7 +32,7 @@ public partial class ElfGame
             _colorKept.Clear();
             foreach (UniversalAdditionalCameraData data in _desatCameras) if (data != null) data.renderPostProcessing = false;
             _desatCameras.Clear();
-            foreach (ScriptableRendererFeature f in _desatFeatures) if (f != null && f.isActive) f.SetActive(false);
+            // The color features stay on: they also draw the elves over the HUD (KeepElvesOnTop).
             return;
         }
         if (_desatVolume == null)
@@ -92,6 +92,40 @@ public partial class ElfGame
         foreach (GameObject tube in _tubes) if (tube != null) KeepColor(tube.transform, layer); // the vacuum tube and its lights
         if (_santaWalker != null) KeepColor(_santaWalker.transform, layer); // the villain and his purple smoke
         foreach (GameObject burst in ElfSplineWalker.Bursts) if (burst != null) KeepColor(burst.transform, layer);
+    }
+
+    float _onTopRefresh;
+    readonly Dictionary<GameObject, int> _onTopKept = new Dictionary<GameObject, int>();
+
+    /// <summary>The players' elves are always drawn over the top HUD (timer, gift tags): they stay on the color layer,
+    /// whose renderer features draw it again after everything (the UI does not write depth). Same as during Dark
+    /// Santa's grey, so they no longer pass under the HUD once the event is over. Only while playing (on: false during
+    /// the opening black iris, the logo, the tutorial and the ending: they stay under that UI, on their own layers).</summary>
+    void KeepElvesOnTop(bool on)
+    {
+        int layer = LayerMask.NameToLayer(COLOR_LAYER);
+        if (layer < 0) return;
+        if (!on)
+        {
+            if (_onTopKept.Count == 0) return;
+            foreach (KeyValuePair<GameObject, int> kept in _onTopKept) if (kept.Key != null && kept.Key.layer == layer && _desat <= 0f) kept.Key.layer = kept.Value;
+            if (_desat <= 0f) _onTopKept.Clear();
+            return;
+        }
+        _onTopRefresh -= Time.deltaTime;
+        if (_onTopRefresh > 0f) return;
+        _onTopRefresh = 0.5f;
+        foreach (ScriptableRendererFeature f in _desatFeatures) if (f != null && !f.isActive) f.SetActive(true);
+        foreach (ElfStation station in _stations)
+            foreach (ElfAvatar avatar in station.Avatars)
+                if (avatar.Root != null)
+                    foreach (Transform t in avatar.Root.GetComponentsInChildren<Transform>(true))
+                        if (t.gameObject.layer != layer)
+                        {
+                            if (!_onTopKept.ContainsKey(t.gameObject)) _onTopKept[t.gameObject] = _colorKept.TryGetValue(t.gameObject, out int own) ? own : t.gameObject.layer;
+                            _colorKept.Remove(t.gameObject);
+                            t.gameObject.layer = layer;
+                        }
     }
 
     void KeepColor(Transform root, int layer)

@@ -29,8 +29,20 @@ public class ElfHud : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
         gameObject.AddComponent<GraphicRaycaster>();
 
-        _timerCard = CardBox(transform, "TimerCard", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(260f, 110f));
-        _timer = Text(_timerCard.transform, "Timer", 76f, TextAlignmentOptions.Center, ElfArt.Ink);
+        ElfAssets art = ElfArt.Assets;
+        if (art != null && art.TimerBoard != null)
+        {
+            // Christmas board (ElfHudArt): gold text, thick brown outline, on the wood (below the hanging ring).
+            _timerCard = SpriteBox(transform, "TimerCard", art.TimerBoard, new Vector2(0f, TIMER_RAISE), new Vector2(TIMER_W, TIMER_W * 0.5625f));
+            _timer = Text(_timerCard.transform, "Timer", 100f, TextAlignmentOptions.Center, TimerGold);
+            PlaceIn(_timer.rectTransform, new Vector2(0f, -TIMER_W * 0.035f), new Vector2(TIMER_W * 0.72f, TIMER_W * 0.3f));
+            if (art.FontTimer != null) _timer.fontSharedMaterial = art.FontTimer;
+        }
+        else
+        {
+            _timerCard = CardBox(transform, "TimerCard", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(260f, 110f));
+            _timer = Text(_timerCard.transform, "Timer", 76f, TextAlignmentOptions.Center, ElfArt.Ink);
+        }
 
 
         _messageCard = CardBox(transform, "MessageCard", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 150f), new Vector2(1400f, 380f));
@@ -391,9 +403,76 @@ public class ElfHud : MonoBehaviour
         root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 1f);
         root.anchoredPosition = Vector2.zero;
         root.sizeDelta = Vector2.zero;
-        _giftsText = StatSquare(root, -200f, Color.white, false);
-        _unfinishedText = StatSquare(root, 200f, ElfArt.Unfinished, true);
+        ElfAssets a = ElfArt.Assets;
+        if (a != null && a.GiftTagLeft != null && a.GiftTagRight != null && a.TimerBoard != null)
+        {
+            float x = TIMER_W * 0.5f + TAG_W * 0.5f - 14f;
+            _giftsText = StatTag(root, a.GiftTagLeft, -x, -5f, Color.white, false, out _giftsTag);
+            _unfinishedText = StatTag(root, a.GiftTagRight, x, 5f, ElfArt.Unfinished, true, out _unfinishedTag);
+        }
+        else
+        {
+            _giftsText = StatSquare(root, -200f, Color.white, false);
+            _unfinishedText = StatSquare(root, 200f, ElfArt.Unfinished, true);
+        }
         _statsCard.SetActive(false);
+    }
+
+    public static readonly Color TimerGold = new Color32(0xFF, 0xD8, 0x4D, 255);
+    const float TIMER_W = 460f, TAG_W = 320f;
+    // Top HUD raised (hanging ring above the screen edge) so the elves under it stay visible.
+    const float TIMER_RAISE = TIMER_W * 0.105f;
+    public static readonly Color UnfinishedRed = new Color(1f, 0.24f, 0.2f);
+    Transform _giftsTag, _unfinishedTag;
+
+    /// <summary>Image of its sprite (native aspect), hung at the top centre.</summary>
+    static GameObject SpriteBox(Transform parent, string name, Sprite sprite, Vector2 position, Vector2 size)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        RectTransform rect = (RectTransform)go.transform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = position;
+        rect.sizeDelta = size;
+        Image image = go.AddComponent<Image>();
+        image.sprite = sprite;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        return go;
+    }
+
+    /// <summary>Gift tag (ElfHudArt, tilted by angle degrees) beside the timer board: gift icon on the paper next to
+    /// the eyelet, big white count with a thick black outline. Mirrored tag (eyelet on the right): same order, icon first.</summary>
+    TextMeshProUGUI StatTag(Transform root, Sprite sprite, float x, float angle, Color iconTint, bool mark, out Transform tag)
+    {
+        ElfAssets a = ElfArt.Assets;
+        float h = TAG_W * 0.5f;
+        GameObject box = SpriteBox(root, mark ? "Unfinished" : "Gifts", sprite, new Vector2(x, -TIMER_W * 0.105f + TIMER_RAISE - 6f), new Vector2(TAG_W, h));
+        RectTransform rect = (RectTransform)box.transform;
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.localEulerAngles = new Vector3(0f, 0f, angle);
+        tag = box.transform;
+        // Paper of the tag (ElfHudArt.DrawTag, 512 px wide): from 104 to 486, eyelet at 142 (mirrored for the right
+        // tag). Icon on the left, count on the right on both tags.
+        bool mirrored = mark;
+        float iconX = mirrored ? 130f : 225f, countX = mirrored ? 280f : 385f, countW = mirrored ? 150f : 190f;
+        float paper = TAG_W / 512f;
+        Image icon = Child(box.transform, "Icon", Vector2.zero, a != null ? a.GiftIcon : null, a != null && a.GiftIcon != null ? iconTint : new Color(0f, 0f, 0f, 0f));
+        icon.preserveAspect = true;
+        PlaceIn((RectTransform)icon.transform, new Vector2((iconX - 256f) * paper, -2f), new Vector2(h * 0.72f, h * 0.72f));
+        if (mark)
+        {
+            TextMeshProUGUI q = Text(icon.transform, "Mark", 40f, TextAlignmentOptions.TopRight, new Color(1f, 0.2f, 0.2f));
+            if (a != null && a.FontBlackOutline != null) q.fontSharedMaterial = a.FontBlackOutline;
+            q.text = "?";
+        }
+        TextMeshProUGUI text = Text(box.transform, "Count", 74f, TextAlignmentOptions.Center, mark ? UnfinishedRed : Color.white); // unfinished count in red
+        if (a != null && a.FontBlackOutline != null) text.fontSharedMaterial = a.FontBlackOutline;
+        PlaceIn(text.rectTransform, new Vector2((countX - 256f) * paper, -2f), new Vector2(countW * paper, h * 0.8f));
+        text.enableAutoSizing = true; // 3 digits still fit
+        text.fontSizeMin = 40f;
+        text.fontSizeMax = 74f;
+        return text;
     }
 
     TextMeshProUGUI StatSquare(Transform root, float x, Color iconTint, bool mark)
@@ -415,16 +494,22 @@ public class ElfHud : MonoBehaviour
         return text;
     }
 
-    float _giftPop;
-    int _lastGifts = -1;
+    float _giftPop, _unfinishedPop;
+    int _lastGifts = -1, _lastUnfinished = -1;
 
     public void ShowStats(bool show) { if (_statsCard.activeSelf != show) _statsCard.SetActive(show); }
 
     public void SetStats(int gifts, int unfinished)
     {
+        // Punch at each change: the number pops, its tag gives a small bounce.
         if (gifts != _lastGifts) { if (_lastGifts >= 0) _giftPop = 1f; _lastGifts = gifts; }
+        if (unfinished != _lastUnfinished) { if (_lastUnfinished >= 0) _unfinishedPop = 1f; _lastUnfinished = unfinished; }
         _giftPop = Mathf.MoveTowards(_giftPop, 0f, Time.deltaTime * 3f);
+        _unfinishedPop = Mathf.MoveTowards(_unfinishedPop, 0f, Time.deltaTime * 3f);
         _giftsText.transform.localScale = Vector3.one * (1f + Mathf.Sin(_giftPop * Mathf.PI) * 0.35f); // pops at each gift
+        _unfinishedText.transform.localScale = Vector3.one * (1f + Mathf.Sin(_unfinishedPop * Mathf.PI) * 0.35f);
+        if (_giftsTag != null) _giftsTag.localScale = Vector3.one * (1f + Mathf.Sin(_giftPop * Mathf.PI) * 0.08f);
+        if (_unfinishedTag != null) _unfinishedTag.localScale = Vector3.one * (1f + Mathf.Sin(_unfinishedPop * Mathf.PI) * 0.08f);
         string g = gifts.ToString(), u = unfinished.ToString();
         if (_giftsText.text != g) _giftsText.text = g;
         if (_unfinishedText.text != u) _unfinishedText.text = u;
@@ -641,6 +726,21 @@ public class ElfHud : MonoBehaviour
     }
     #endregion
 
+    /// <summary>A centre message is up (event title, countdown, card): the elves then stay under the UI.</summary>
+    public bool MessageShown => (_messageCard != null && _messageCard.activeSelf) || (_big != null && _big.gameObject.activeSelf);
+
+    /// <summary>Top HUD (timer board, gift tags) opacity: faded out while the villain sneaks in.</summary>
+    public void SetTopAlpha(float alpha)
+    {
+        foreach (GameObject go in new[] { _timerCard, _statsCard })
+        {
+            if (go == null) continue;
+            CanvasGroup group = go.GetComponent<CanvasGroup>();
+            if (group == null) { if (alpha >= 1f) continue; group = go.AddComponent<CanvasGroup>(); }
+            group.alpha = alpha;
+        }
+    }
+
     public void SetTimer(string text)
     {
         bool show = !string.IsNullOrEmpty(text);
@@ -751,6 +851,95 @@ public class ElfHud : MonoBehaviour
     GameObject _speech;
     Image _speechIcon;
     TextMeshProUGUI _speechText;
+
+    RectTransform _villainBubble, _villainTail;
+    Image _villainIcon;
+    TextMeshProUGUI _villainText;
+    const float VB_W = 420f, VB_H = 320f;
+
+    /// <summary>Villain's comic bubble (sneak intervention): white oval with a dark outline, its tail pointing down-right
+    /// at his head (viewport point), above-left of it, kept inside the screen; text over a gift icon. Pops with appear
+    /// (0-1); 0: hidden.</summary>
+    static Sprite _tailSprite;
+
+    /// <summary>White triangle, base at the bottom, apex at the top centre (bubble tail).</summary>
+    static Sprite TailSprite()
+    {
+        if (_tailSprite != null) return _tailSprite;
+        const int W = 64, H = 96;
+        Texture2D t = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                float half = (1f - (y + 0.5f) / H) * W * 0.5f; // half width at this height
+                float d = Mathf.Abs(x + 0.5f - W * 0.5f) - half;
+                t.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(0.5f - d)));
+            }
+        t.Apply();
+        _tailSprite = Sprite.Create(t, new Rect(0, 0, W, H), new Vector2(0.5f, 0f), 100f);
+        return _tailSprite;
+    }
+
+    public void SetVillainBubble(string text, Sprite icon, float appear, Vector2 head)
+    {
+        if (appear <= 0f) { if (_villainBubble != null) _villainBubble.gameObject.SetActive(false); return; }
+        if (_villainBubble == null)
+        {
+            Sprite disc = ElfArt.Assets != null ? ElfArt.Assets.Disc : null;
+            Color ink = new Color32(0x1E, 0x18, 0x22, 255);
+            GameObject root = new GameObject("VillainBubble", typeof(RectTransform));
+            root.transform.SetParent(transform, false);
+            _villainBubble = (RectTransform)root.transform;
+            _villainBubble.anchorMin = _villainBubble.anchorMax = Vector2.zero;
+            _villainBubble.pivot = new Vector2(0.5f, 0.5f);
+            _villainBubble.sizeDelta = new Vector2(VB_W, VB_H);
+            // Tail (triangles: dark outline, then white over the oval outline, under the white oval).
+            Sprite tri = TailSprite();
+            Image tailOut = Child(root.transform, "TailOutline", new Vector2(96f, 130f), tri, ink);
+            Image tail = Child(root.transform, "Tail", new Vector2(74f, 112f), tri, Color.white);
+            ((RectTransform)tailOut.transform).pivot = ((RectTransform)tail.transform).pivot = new Vector2(0.5f, 0f);
+            Image outline = Child(root.transform, "Outline", new Vector2(VB_W + 12f, VB_H + 12f), disc, ink);
+            Image oval = Child(root.transform, "Oval", new Vector2(VB_W, VB_H), disc, Color.white);
+            Shadow shadow = outline.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = ShadowCol;
+            shadow.effectDistance = new Vector2(0f, -8f);
+            tail.transform.SetSiblingIndex(oval.transform.GetSiblingIndex() - 1); // over the outline, under the oval
+            _villainTail = (RectTransform)tailOut.transform;
+            _villainText = Text(root.transform, "Text", 46f, TextAlignmentOptions.Center, ink);
+            PlaceIn(_villainText.rectTransform, new Vector2(0f, 58f), new Vector2(VB_W * 0.78f, VB_H * 0.42f));
+            _villainText.enableAutoSizing = true;
+            _villainText.fontSizeMin = 28f;
+            _villainText.fontSizeMax = 50f;
+            _villainTail = (RectTransform)tailOut.transform;
+            _villainIcon = Child(root.transform, "Gift", Vector2.zero, null, Color.white);
+            _villainIcon.preserveAspect = true;
+            PlaceIn((RectTransform)_villainIcon.transform, new Vector2(0f, -62f), new Vector2(118f, 118f));
+        }
+        GameObject go = _villainBubble.gameObject;
+        if (!go.activeSelf) go.SetActive(true);
+        _villainText.text = text;
+        _villainIcon.sprite = icon;
+        _villainIcon.enabled = icon != null;
+        Vector2 canvas = ((RectTransform)transform).rect.size;
+        Vector2 headPx = new Vector2(head.x * canvas.x, head.y * canvas.y);
+        Vector2 centre = headPx + new Vector2(-VB_W * 0.55f, VB_H * 0.62f);
+        centre.x = Mathf.Clamp(centre.x, VB_W * 0.5f + 20f, canvas.x - VB_W * 0.5f - 20f);
+        centre.y = Mathf.Clamp(centre.y, VB_H * 0.5f + 20f, canvas.y - VB_H * 0.5f - 20f);
+        _villainBubble.anchoredPosition = centre;
+        // Tail: from inside the oval toward the head (its base hidden by the oval).
+        Vector2 toHead = headPx - centre;
+        Vector2 dir = toHead.sqrMagnitude > 1f ? toHead.normalized : new Vector2(0.6f, -0.8f);
+        Vector2 basePos = new Vector2(dir.x * VB_W * 0.36f, dir.y * VB_H * 0.36f);
+        Quaternion turn = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+        _villainTail.anchoredPosition = basePos;
+        _villainTail.localRotation = turn;
+        RectTransform whiteTail = (RectTransform)_villainBubble.Find("Tail");
+        whiteTail.anchoredPosition = basePos;
+        whiteTail.localRotation = turn;
+        float a = Mathf.Clamp01(appear);
+        float pop = 1f - Mathf.Pow(1f - a, 3f) + Mathf.Sin(a * Mathf.PI) * 0.12f; // springy pop
+        _villainBubble.localScale = Vector3.one * pop;
+    }
 
     /// <summary>Santa's speech bubble over the belt (bottom of the screen): pops in with "appear" (0-1); "suck" (0-1)
     /// shrinks it into "target" (viewport point: Santa leaving through his chimney). appear 0: hidden.</summary>

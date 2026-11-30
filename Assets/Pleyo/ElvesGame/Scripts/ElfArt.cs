@@ -294,17 +294,18 @@ public static class ElfArt
     }
 
     #region Toy materials (glow + player color)
-    static readonly Dictionary<(Material, Color, Color), Material> _toyMaterials = new Dictionary<(Material, Color, Color), Material>();
+    static readonly Dictionary<(Material, Color, Color, bool), Material> _toyMaterials = new Dictionary<(Material, Color, Color, bool), Material>();
     static readonly Dictionary<Texture, Texture2D> _readable = new Dictionary<Texture, Texture2D>();
 
     /// <summary>Copy of a toy / gift material that can glow (emission on, black until a property block sets it). With a
     /// player color, its texture (palette atlas) is recolored: the pixels of the model's main color (same hue) take the
     /// player color, keeping their shading; the other colors stay. Cached.</summary>
-    public static Material ToyMaterial(Material source, Color? main = null, Color? player = null)
+    public static Material ToyMaterial(Material source, Color? main = null, Color? player = null, bool goldRest = false)
     {
         if (source == null) return null;
         bool recolor = main != null && player != null;
-        var key = (source, recolor ? main.Value : Color.clear, recolor ? player.Value : Color.clear);
+        goldRest &= recolor;
+        var key = (source, recolor ? main.Value : Color.clear, recolor ? player.Value : Color.clear, goldRest);
         if (_toyMaterials.TryGetValue(key, out Material cached) && cached != null) return cached;
         Material m = new Material(source) { name = source.name + (recolor ? " (player)" : " (glow)") };
         m.EnableKeyword("_EMISSION");
@@ -313,14 +314,15 @@ public static class ElfArt
         if (recolor)
         {
             Texture tex = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : m.mainTexture;
-            if (tex != null) m.SetTexture("_BaseMap", Recolor(tex, main.Value, player.Value));
+            if (tex != null) m.SetTexture("_BaseMap", Recolor(tex, main.Value, player.Value, goldRest));
             else m.SetColor("_BaseColor", player.Value);
         }
         _toyMaterials[key] = m;
         return m;
     }
 
-    static Texture2D Recolor(Texture source, Color main, Color player)
+    /// <summary>goldRest: the other colors (not the main one) turn gold, keeping their shading (golden toy in a player color).</summary>
+    static Texture2D Recolor(Texture source, Color main, Color player, bool goldRest = false)
     {
         Texture2D readable = Readable(source);
         Color[] px = readable.GetPixels();
@@ -330,12 +332,21 @@ public static class ElfArt
         {
             Color.RGBToHSV(px[i], out float h, out float s, out float v);
             float dh = Mathf.Abs(h - hm);
-            if (s < 0.2f || Mathf.Min(dh, 1f - dh) > 0.06f) continue;
+            if (s < 0.2f || Mathf.Min(dh, 1f - dh) > 0.06f)
+            {
+                if (goldRest && v > 0.18f)
+                {
+                    Color g = Color.HSVToRGB(0.115f, 0.78f, Mathf.Clamp01(0.35f + v * 0.7f));
+                    g.a = px[i].a;
+                    px[i] = g;
+                }
+                continue;
+            }
             Color c = Color.HSVToRGB(hp, Mathf.Clamp01(sp * s / Mathf.Max(0.01f, sm)), Mathf.Clamp01(vp * v / Mathf.Max(0.01f, vm)));
             c.a = px[i].a;
             px[i] = c;
         }
-        Texture2D t = new Texture2D(readable.width, readable.height, TextureFormat.RGBA32, true, false) { name = source.name + " (player)", filterMode = source.filterMode, wrapMode = source.wrapMode };
+        Texture2D t = new Texture2D(readable.width, readable.height, TextureFormat.RGBA32, true, false) { name = source.name + (goldRest ? " (player, gold)" : " (player)"), filterMode = source.filterMode, wrapMode = source.wrapMode };
         t.SetPixels(px);
         t.Apply(true, true);
         return t;

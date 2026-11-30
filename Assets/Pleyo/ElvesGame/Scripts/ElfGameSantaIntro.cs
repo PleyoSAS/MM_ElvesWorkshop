@@ -104,9 +104,9 @@ public partial class ElfGame
         ElfArt.Sparkle(top + Vector3.up * 0.5f, ElfArt.Gold);
 
         // Speech bubble while he waves.
-        Sprite gift = null;
+        Sprite gift = ElfArt.Assets != null ? ElfArt.Assets.GiftIcon : null; // transparent gift render (no background)
         Sprite[] steps = ElfIcons.ToySteps();
-        if (steps.Length > 3) gift = steps[3];
+        if (gift == null && steps.Length > 3) gift = steps[3];
         string text = ElfLoc.Get("SANTA_HELP");
         for (float t = 0f; t < _santaIntroSpeech; t += Time.deltaTime)
         {
@@ -162,20 +162,20 @@ public partial class ElfGame
         l.range = h + 12f;
         l.spotAngle = 45f;
         l.innerSpotAngle = 25f;
-        l.intensity = 45f;
+        l.intensity = 22f; // (45 burnt his face white)
         l.shadows = LightShadows.None;
         // And one straight above him (top light, like the socle spot).
         Light top = new GameObject("SantaTopLight").AddComponent<Light>();
         top.transform.SetParent(santa, true);
         // Under the chimney mouth and a little in front (the chimney above must not be lit).
         top.transform.position = santa.position + Vector3.up * (h + 0.4f) + santa.forward * 1.3f;
-        top.transform.LookAt(santa.position + Vector3.up * h * 0.4f);
+        top.transform.LookAt(santa.position + Vector3.up * h * 0.25f); // his body, not his face right under it
         top.type = LightType.Spot;
         top.color = new Color(1f, 0.95f, 0.85f);
         top.range = h + 10f;
         top.spotAngle = 40f;
         top.innerSpotAngle = 20f;
-        top.intensity = 55f;
+        top.intensity = 16f;
         top.shadows = LightShadows.None;
     }
 
@@ -189,6 +189,13 @@ public partial class ElfGame
             bool waitingSanta = walker != null && walker.Role == ElfSplineWalker.WalkerRole.Santa && !keepWalker;
             if (waitingSanta && visible && _giftPile != null) continue; // ring map: Santa only comes through his chimney (no waiting Santa)
             if (!decor && !waitingSanta) continue;
+            if (decor && keepWalker && DecorLeavePath(an) != null && an.gameObject.activeSelf != visible)
+            {
+                // Santa's event: the decor Santa walks out of view along his spline (and back in afterwards).
+                if (_decorWalk != null) StopCoroutine(_decorWalk);
+                _decorWalk = StartCoroutine(DecorSantaWalk(an, DecorLeavePath(an), !visible));
+                continue;
+            }
             if (an.gameObject.activeSelf == visible) continue;
             // The decor Santa (seen through the window) just shows / hides: smoke there would distract.
             Bounds b = ElfArt.GetBounds(an.gameObject);
@@ -196,6 +203,58 @@ public partial class ElfGame
             an.gameObject.SetActive(visible);
             if (visible && !decor) ChimneySmoke(ElfArt.GetBounds(an.gameObject).center, Mathf.Max(1f, ElfArt.GetBounds(an.gameObject).size.y));
         }
+    }
+
+    Coroutine _decorWalk;
+    Vector3? _decorHome;
+    Quaternion _decorHomeRot;
+    RuntimeAnimatorController _decorIdle;
+
+    /// <summary>The spline "SantaLeavePath" next to the decor Santa (same parent): first point where he stands, last
+    /// out of view.</summary>
+    static ElfSpline DecorLeavePath(Animator decor)
+    {
+        Transform parent = decor.transform.parent;
+        if (parent == null) return null;
+        foreach (ElfSpline s in parent.GetComponentsInChildren<ElfSpline>(true)) if (s.name == "SantaLeavePath" && s.PointCount >= 2) return s;
+        return null;
+    }
+
+    /// <summary>The decor Santa walks along his spline out of view (leave) or back to his place, with the walk of the
+    /// Santa event's walker (its controller, bool "Walking").</summary>
+    IEnumerator DecorSantaWalk(Animator an, ElfSpline path, bool leave)
+    {
+        Transform s = an.transform;
+        if (_decorHome == null) { _decorHome = s.position; _decorHomeRot = s.rotation; _decorIdle = an.runtimeAnimatorController; }
+        ElfSplineWalker walker = FindWalker(ElfSplineWalker.WalkerRole.Santa);
+        Animator walkerAnimator = walker != null ? walker.GetComponentInChildren<Animator>(true) : null;
+        RuntimeAnimatorController walk = walkerAnimator != null ? walkerAnimator.runtimeAnimatorController : null;
+        bool rootMotion = an.applyRootMotion;
+        an.gameObject.SetActive(true);
+        an.applyRootMotion = false;
+        if (walk != null) { an.runtimeAnimatorController = walk; an.SetBool("Walking", true); }
+        float length = Mathf.Max(0.01f, path.Length());
+        float speed = 1.4f * Mathf.Max(0.2f, s.lossyScale.y);
+        for (float u = 0f; u < 1f; u += speed * Time.deltaTime / length)
+        {
+            float t = leave ? u : 1f - u;
+            Vector3 p = path.Evaluate(t);
+            Vector3 ahead = Flat(path.Evaluate(Mathf.Clamp01(t + (leave ? 0.02f : -0.02f))) - p);
+            s.position = p;
+            s.rotation = Quaternion.Slerp(s.rotation, Quaternion.LookRotation(ahead), Time.deltaTime * 6f);
+            yield return null;
+        }
+        if (!leave)
+        {
+            // Back at his place: turns as he was and idles.
+            Quaternion from = s.rotation;
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.5f) { s.rotation = Quaternion.Slerp(from, _decorHomeRot, t); yield return null; }
+        }
+        an.runtimeAnimatorController = _decorIdle;
+        an.applyRootMotion = rootMotion;
+        s.SetPositionAndRotation(_decorHome.Value, _decorHomeRot);
+        if (leave) an.gameObject.SetActive(false);
+        _decorWalk = null;
     }
 
     [Tooltip("Santa's dance at the ceremony (Animation/SantaCelebrate.controller).")]
@@ -268,9 +327,9 @@ public partial class ElfGame
         StartCoroutine(ChimneyAway(chimney, down, up));
 
         // Thanks bubble (pops in, stays a few seconds, pops out); he keeps dancing.
-        Sprite gift = null;
+        Sprite gift = ElfArt.Assets != null ? ElfArt.Assets.GiftIcon : null; // transparent gift render (no background)
         Sprite[] steps = ElfIcons.ToySteps();
-        if (steps.Length > 3) gift = steps[3];
+        if (gift == null && steps.Length > 3) gift = steps[3];
         string text = ElfLoc.Get("SANTA_THANKS");
         for (float t = 0f; t < 6f; t += Time.deltaTime)
         {

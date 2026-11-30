@@ -68,6 +68,10 @@ public static class ElvesBuilder
         a.GiftIcon = RenderIcon(Load<GameObject>(Xmas + "Present_001.prefab"), Dir + "UI/GiftIcon.png");
         a.WoodPanel = BoardSprite(Dir + "UI/WoodPanel.png", true);
         a.Paper = BoardSprite(Dir + "UI/Paper.png", false);
+        a.TimerBoard = ElfHudArt.TimerBoard(Dir + "UI/TimerBoard.png");
+        a.GiftTagLeft = ElfHudArt.GiftTag(Dir + "UI/GiftTagLeft.png", false);
+        a.GiftTagRight = ElfHudArt.GiftTag(Dir + "UI/GiftTagRight.png", true);
+        a.FontTimer = TimerFont(a.FontBlackOutline);
         EditorUtility.SetDirty(a);
         AssetDatabase.SaveAssets();
 
@@ -784,6 +788,24 @@ public static class ElvesBuilder
         m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
         m.SetColor("_BaseColor", color);
         m.SetFloat("_Smoothness", 0.35f);
+        AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    /// <summary>Timer font material (copy of source): thick dark brown outline, soft drop shadow under the gold text.</summary>
+    public static Material TimerFont(Material source)
+    {
+        string path = Dir + "Fonts/Fredoka Timer.mat";
+        Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m != null || source == null) return m;
+        m = new Material(source) { name = "Fredoka Timer" };
+        m.SetColor("_OutlineColor", new Color(0.27f, 0.12f, 0.03f));
+        m.SetFloat("_OutlineWidth", 0.3f);
+        m.EnableKeyword("UNDERLAY_ON");
+        m.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, 0.6f));
+        m.SetFloat("_UnderlayOffsetX", 0.3f);
+        m.SetFloat("_UnderlayOffsetY", -0.9f);
+        m.SetFloat("_UnderlaySoftness", 0.3f);
         AssetDatabase.CreateAsset(m, path);
         return m;
     }

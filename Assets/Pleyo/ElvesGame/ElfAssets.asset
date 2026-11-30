@@ -77,3 +77,7 @@ MonoBehaviour:
   CeremonyBoard: {fileID: 21300000, guid: e721236d880a10e43928dbe7b626479c, type: 3}
   WoodPanel: {fileID: 21300000, guid: c905264d5c029684ea4a61faf8e9be7b, type: 3}
   Paper: {fileID: 21300000, guid: a03bc8dcd8db7014c8de82e1e654f8a8, type: 3}
+  TimerBoard: {fileID: 21300000, guid: e42dc0b3579ce8a4384f5941c5689e9e, type: 3}
+  GiftTagLeft: {fileID: 21300000, guid: 6e55a7a29dece9c46a5f38e8f2d3214f, type: 3}
+  GiftTagRight: {fileID: 21300000, guid: fc8ee4ff49f24bd49b1830297f26d3ee, type: 3}
+  FontTimer: {fileID: 2100000, guid: fee3236fc986d2f478176660188dbe4c, type: 2}

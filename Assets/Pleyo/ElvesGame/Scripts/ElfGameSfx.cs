@@ -52,6 +52,8 @@ public class ElfSoundSet
     public ElfSound Spark = new ElfSound();
     [Header("Villain event (le méchant)")]
     public ElfSound DarkSantaLaugh = new ElfSound();
+    [Tooltip("His laugh during the sneak intervention, once, as his bubble pops in (empty clip: the laugh above, at this volume and pitch).")]
+    public ElfSound SneakLaugh = new ElfSound { Pitch = 1.35f, PitchVariation = 0f };
     [Tooltip("The box lands on the belt.")]
     public ElfSound HazardDrop = new ElfSound();
     [Tooltip("The box is loaded in a sleigh (it beeps).")]

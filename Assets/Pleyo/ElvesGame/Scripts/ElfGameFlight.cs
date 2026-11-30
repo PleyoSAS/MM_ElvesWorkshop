@@ -14,6 +14,9 @@ public partial class ElfGame
     FogMode _keepFogMode;
     float _keepFogStart, _keepFogEnd;
 
+    readonly System.Collections.Generic.List<Light> _flightLights = new System.Collections.Generic.List<Light>();
+    readonly System.Collections.Generic.List<UnityEngine.Rendering.Volume> _flightVolumes = new System.Collections.Generic.List<UnityEngine.Rendering.Volume>();
+
     void LoadSantaFlight()
     {
         if (!_santaFlight || string.IsNullOrEmpty(_santaFlightScene) || !Application.CanStreamedLevelBeLoaded(_santaFlightScene)) return;
@@ -24,7 +27,12 @@ public partial class ElfGame
             Scene scene = SceneManager.GetSceneByName(_santaFlightScene);
             if (!scene.IsValid()) return;
             foreach (GameObject root in scene.GetRootGameObjects())
+            {
                 if (_flight == null) _flight = root.GetComponentInChildren<ElfSantaFlight>(true);
+                // Its lights and volumes stay off until the flight starts (else the workshop light changes during "Time's up!").
+                foreach (Light l in root.GetComponentsInChildren<Light>()) if (l.enabled) { l.enabled = false; _flightLights.Add(l); }
+                foreach (UnityEngine.Rendering.Volume v in root.GetComponentsInChildren<UnityEngine.Rendering.Volume>()) if (v.enabled) { v.enabled = false; _flightVolumes.Add(v); }
+            }
         };
     }
 
@@ -58,6 +66,8 @@ public partial class ElfGame
             RenderSettings.fogColor = _flight.FogColor;
             RenderSettings.fogStartDistance = _flight.FogStart;
             RenderSettings.fogEndDistance = _flight.FogEnd;
+            foreach (Light l in _flightLights) if (l != null) l.enabled = true;
+            foreach (UnityEngine.Rendering.Volume v in _flightVolumes) if (v != null) v.enabled = true;
             _flight.Play();
             PlaySfx(_sounds.SantaLaugh != null && _sounds.SantaLaugh.Clip != null ? _sounds.SantaLaugh : null);
         }

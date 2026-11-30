@@ -35,7 +35,7 @@ public partial class ElfGame
 
     void UpdateSantaEvent(float elapsed)
     {
-        if (!_santaEvent || _santaStarted || elapsed < _santaTime || _darkSantaActive || _darkSantaLights || MalfunctionActive || _roleSwitching) return;
+        if (!_santaEvent || _santaStarted || elapsed < _santaTime || _darkSantaActive || _darkSantaLights || MalfunctionActive || _roleSwitching || (_giftPile != null && (_vacuumBusy || _tubes.Count > 0))) return; // ring: waits until the alien's tube has gone
         _santaStarted = true;
         _santaEventWalker = FindWalker(ElfSplineWalker.WalkerRole.Santa);
         if (_santaEventWalker == null) return;
@@ -68,7 +68,7 @@ public partial class ElfGame
         while (Time.time < end)
         {
             // Only where the gift will land in a gap (no overlap), near him; else wait a little.
-            if (float.IsNaN(FreeBeltS(s, _beltSpeed * _flow * 1.05f, 2.5f, true))) { yield return new WaitForSeconds(0.15f); continue; }
+            if (float.IsNaN(FreeBeltS(s, _beltSpeed * _flow * 1.05f, 2.5f, true, false))) { yield return new WaitForSeconds(0.15f); continue; }
             yield return DropBox(santa, s, true);
         }
         StopGoldenStars();
@@ -81,8 +81,11 @@ public partial class ElfGame
     }
 
     /// <summary>Big, soft golden stars falling from above the whole belt (seen from every screen).</summary>
+    bool _goldenRain; // Santa at the belt (golden stars falling): every toy spawned is golden
+
     void StartGoldenStars()
     {
+        _goldenRain = true;
         if (_goldenStars == null)
         {
             Bounds b = new Bounds(ElfPath.At(_spawnX).position, Vector3.zero);
@@ -127,7 +130,7 @@ public partial class ElfGame
         _goldenStars.Play();
     }
 
-    void StopGoldenStars() { if (_goldenStars != null) _goldenStars.Stop(true, ParticleSystemStopBehavior.StopEmitting); }
+    void StopGoldenStars() { _goldenRain = false; if (_goldenStars != null) _goldenStars.Stop(true, ParticleSystemStopBehavior.StopEmitting); }
 
     /// <summary>End of the game: Santa's event stops.</summary>
     void StopSantaEvent()
