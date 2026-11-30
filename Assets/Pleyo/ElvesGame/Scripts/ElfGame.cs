@@ -971,9 +971,11 @@ public partial class ElfGame : MonoBehaviour
     {
         if (Application.isEditor) return _editorDisplayPerScreen;
         if (_forceTiledDisplays) return false;
+        // Build: one window per configured display, like the template's MultiScreenManager. A screen whose display is not
+        // plugged in is not shown (never tiled into another screen's window).
         int maxDisplay = 0;
         for (int i = 0; i < _screens.Count; i++) maxDisplay = Mathf.Max(maxDisplay, _screens[i].Key);
-        return maxDisplay > 0 && Display.displays.Length > maxDisplay;
+        return maxDisplay > 0;
     }
 
     /// <summary>One perspective camera + HUD per screen, each framing its 20 m of the workshop: side by side they
