@@ -54,6 +54,10 @@ public class ElfSoundSet
     public ElfSound DarkSantaLaugh = new ElfSound();
     [Tooltip("His laugh during the sneak intervention, once, as his bubble pops in (empty clip: the laugh above, at this volume and pitch).")]
     public ElfSound SneakLaugh = new ElfSound { Pitch = 1.35f, PitchVariation = 0f };
+    [Tooltip("His voice \"I'm here!\" as he appears at the start of his event (Audio/Voices/Alien_ImHere).")]
+    public ElfSound VillainHere = new ElfSound { Volume = 1f, PitchVariation = 0f };
+    [Tooltip("His voice \"These gifts will be mine!\" as his sneak bubble pops in, before his laugh (Audio/Voices/Alien_GiftsWillBeMine).")]
+    public ElfSound SneakVoice = new ElfSound { Volume = 1f, PitchVariation = 0f };
     [Tooltip("The box lands on the belt.")]
     public ElfSound HazardDrop = new ElfSound();
     [Tooltip("The box is loaded in a sleigh (it beeps).")]
@@ -63,6 +67,10 @@ public class ElfSoundSet
     [Header("Santa event (golden gifts)")]
     [Tooltip("Santa's \"Ho ho ho!\".")]
     public ElfSound SantaLaugh = new ElfSound();
+    [Tooltip("Santa's voice \"I need your help to make the gifts for the children!\" with his bubble at the start (Audio/Voices/Santa_NeedYourHelp).")]
+    public ElfSound SantaHelpVoice = new ElfSound { Volume = 1f, PitchVariation = 0f };
+    [Tooltip("Santa's voice \"Thank you for your help!\" with his bubble at the ceremony (Audio/Voices/Santa_ThankYou).")]
+    public ElfSound SantaThanksVoice = new ElfSound { Volume = 1f, PitchVariation = 0f };
     [Tooltip("A golden gift lands on the belt.")]
     public ElfSound GoldenDrop = new ElfSound();
 }

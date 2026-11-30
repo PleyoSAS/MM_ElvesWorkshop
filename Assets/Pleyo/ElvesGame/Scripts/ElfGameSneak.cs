@@ -67,10 +67,11 @@ public partial class ElfGame
         Sprite gift = ElfArt.Assets != null ? ElfArt.Assets.GiftIcon : null; // transparent gift (HUD tags)
         string text = ElfLoc.Get("VILLAIN_SNEAK");
         Quaternion from = g.rotation;
-        bool plotting = false, laughed = false;
+        bool plotting = false, laughed = false, spoke = false;
         for (float t = 0f; t < _sneakTalk; t += Time.deltaTime)
         {
-            if (!laughed && t > 0.3f) { laughed = true; PlaySfx(SneakLaugh()); } // evil laugh (once, higher) as his bubble pops in
+            if (!spoke && t > 0.3f) { spoke = true; PlaySfx(_sounds.SneakVoice); } // "These gifts will be mine!" as his bubble pops in
+            if (!laughed && t > SneakLaughAt) { laughed = true; PlaySfx(SneakLaugh()); } // then his evil laugh (once, higher)
             if (!plotting && t > 2.6f) { plotting = true; walker.PlayState("Plotting", 0.4f); from = g.rotation; }
             g.rotation = plotting ? Quaternion.Slerp(from, face, Mathf.SmoothStep(0f, 1f, (t - 2.6f) / 0.5f)) : Quaternion.Slerp(from, point, Mathf.SmoothStep(0f, 1f, t / 0.4f));
             float appear = Mathf.Min(Mathf.Clamp01((t - 0.3f) / 0.35f), Mathf.Clamp01((_sneakTalk - t) / 0.3f));
@@ -102,6 +103,9 @@ public partial class ElfGame
         g.rotation = Quaternion.LookRotation(Flat(cam.transform.position - watch));
         walker.PlayState("Plotting", 0.4f);
     }
+
+    /// <summary>Seconds into his talk when he laughs: after his voice line.</summary>
+    float SneakLaughAt => 0.3f + (_sounds.SneakVoice != null && _sounds.SneakVoice.Clip != null ? _sounds.SneakVoice.Clip.length + 0.15f : 0f);
 
     /// <summary>Sounds > Sneak Laugh; without its own clip, the villain laugh at its volume and pitch.</summary>
     ElfSound SneakLaugh()

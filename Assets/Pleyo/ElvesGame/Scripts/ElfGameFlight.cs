@@ -2,9 +2,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// End of the game, between "Time's up!" and the ceremony: the SantaFlight scene (ElfSantaFlight), loaded additively
-/// while "Time's up!" shows, plays under every screen camera (same view on all screens), then fades to white and is
-/// unloaded; the ceremony follows. Skipped when the scene is missing (not in the build) or not loaded in time.
+/// End of the game, after the ceremony: the SantaFlight scene (ElfSantaFlight), loaded additively while "Time's up!"
+/// shows, plays under every screen camera (same view on all screens), then fades to white and the game closes.
+/// Skipped when the scene is missing (not in the build) or not loaded in time (the circle closes on the ceremony).
 /// </summary>
 public partial class ElfGame
 {
@@ -77,7 +77,7 @@ public partial class ElfGame
             cam.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
             cam.fieldOfView = view.fieldOfView;
         }
-        float white = Mathf.Max(1f - ft / 0.35f, _flight.White);
+        float white = 1f - ft / 0.35f; // (its own white at the end: replaced by the closing circle)
         if (_flight.Done) EndSantaFlight(ft);
         return white;
     }

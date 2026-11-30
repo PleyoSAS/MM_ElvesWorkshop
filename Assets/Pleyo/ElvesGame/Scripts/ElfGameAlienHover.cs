@@ -60,7 +60,8 @@ public partial class ElfGame
         }
         spread.Weight = 1f;
         alien.DarkBurst();
-        PlaySfx(_sounds.DarkSantaLaugh);
+        PlaySfx(_sounds.VillainHere); // "I'm here!", then his laugh
+        StartCoroutine(PlayLater(_sounds.DarkSantaLaugh, _sounds.VillainHere != null && _sounds.VillainHere.Clip != null ? _sounds.VillainHere.Clip.length + 0.2f : 0f));
 
         // Floats (slight bob and sway) and throws one trap per screen with an active player.
         float floatTime = 0f;
@@ -72,7 +73,7 @@ public partial class ElfGame
             float lane = float.NaN;
             for (float wait = 0f; wait < 2.5f && float.IsNaN(lane); wait += 0.15f)
             {
-                lane = FreeBeltS(target, _beltSpeed * _flow * 1.4f, 3f, true);
+                lane = FreeBeltS(target, _beltSpeed * _pace * _flow * 1.4f, 3f, true);
                 if (float.IsNaN(lane)) { yield return Hover(g, feet, 0.15f, floatTime); floatTime += 0.15f; }
             }
             if (float.IsNaN(lane)) continue;
@@ -112,6 +113,12 @@ public partial class ElfGame
         _chimneyFocus = null;
         yield return TubeLeave(tube, t0, ceiling, width);
         EndVillain();
+    }
+
+    IEnumerator PlayLater(ElfSound sound, float seconds)
+    {
+        if (seconds > 0f) yield return new WaitForSeconds(seconds);
+        PlaySfx(sound);
     }
 
     /// <summary>Floating: a slow bob and sway around his place.</summary>

@@ -460,7 +460,7 @@ public class ElfToy
     }
 
     /// <summary>Leaves the end of the belt: physics body thrown forward into the bin.</summary>
-    public void Fall(float beltSpeed)
+    public void Fall(float beltSpeed, Vector3? bin = null)
     {
         _state = 2;
         SetOwner(null);
@@ -474,6 +474,16 @@ public class ElfToy
         body.mass = 1f;
         body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         body.linearVelocity = ElfPath.Tangent(X) * beltSpeed + new Vector3(0f, 0.6f, 0f) + Random.insideUnitSphere * 0.3f;
+        if (bin.HasValue)
+        {
+            // Tossed into the bin (its floor centre, a little spread): a short arc, so it does not stay lying on the end of
+            // the belt or on the bin's edge.
+            const float T = 0.55f;
+            Vector3 to = bin.Value + new Vector3(Random.Range(-0.35f, 0.35f), 0.35f, Random.Range(-0.35f, 0.35f)) - b.center;
+            Vector3 v = new Vector3(to.x, 0f, to.z) / T;
+            v.y = (to.y - 0.5f * Physics.gravity.y * T * T) / T;
+            body.linearVelocity = v;
+        }
         body.angularVelocity = Random.insideUnitSphere * 3f;
     }
 

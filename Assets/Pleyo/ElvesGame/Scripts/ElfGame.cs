@@ -30,6 +30,11 @@ public partial class ElfGame : MonoBehaviour
     [SerializeField] float _tutorialSeconds = 10f;
     [SerializeField] float _countdownSeconds = 3f;
     [SerializeField] float _playSeconds = 120f;
+    [Tooltip("Pace: beats between two toys at the start (x) and at the end (y) of the game (they get closer and closer).")]
+    [SerializeField] Vector2 _paceBeats = new Vector2(3.2f, 1.8f);
+    [Tooltip("Pace: belt speed at the end of the game (x its speed at the start), reached little by little.")]
+    [SerializeField] float _paceSpeedEnd = 1.2f;
+    float _pace = 1f;
     [SerializeField] float _beltSpeed = 2.4f;
     [Tooltip("Size of the bin at the end of the belt (x the scene / prefab size).")]
     [SerializeField] float _binScale = 1.45f;
@@ -168,6 +173,7 @@ public partial class ElfGame : MonoBehaviour
 
     void OnDestroy()
     {
+        AudioListener.volume = 1f; // faded out at the very end (global: back for the next game / the editor)
         UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= ShowOwnSanta;
         ElfInput.OnPlayerJump -= OnPlayerJump;
         ElfInput.OnPlayerLand -= OnPlayerLand;
@@ -188,6 +194,7 @@ public partial class ElfGame : MonoBehaviour
         bool gameOver = state == EGameState.GAME_OVER || _ownGameOver;
         bool playing = false, big = false, tutorial = false;
         string message = null, timer = "";
+        float tutRemain = 1f, tutAlpha = 0f; // tutorial card: time gauge (1 to 0), opacity
         float introSeconds = _splashSeconds + _tutorialSeconds + SantaIntroSeconds + _countdownSeconds, splash = -1f;
 
         if (gameOver)
@@ -196,13 +203,26 @@ public partial class ElfGame : MonoBehaviour
         }
         else if (state == EGameState.GAME_LOADING)
         {
-            message = null; // the screen stays black until the opening (no text card)
+            // Black while the scene loads; then, if the template waits for a first jump (launched from the Pleyo hub), the
+            // opening plays meanwhile (circle opening on the logo), then the tutorial card stays up until the game starts.
+            _loadingTime += dt;
+            if (_loadingTime > 3f) _waitShown = true; // (a normal load takes about 2 s: the opening plays once it is over)
+            if (_waitShown)
+            {
+                _waitTimer += dt;
+                splash = _waitTimer < _splashSeconds ? _waitTimer / _splashSeconds : -1f;
+                if (splash >= 0f && !_splashSound) { _splashSound = true; PlaySfx(_sounds.Splash); }
+                tutorial = splash < 0f;
+                tutRemain = 1f;
+                tutAlpha = Mathf.Clamp01((_waitTimer - _splashSeconds) / 0.45f);
+            }
         }
         else
         {
             _playTimer += dt;
             // Splash: the logo over the scene, each camera gliding down from above (never backward: walls) to its view.
             splash = _playTimer < _splashSeconds ? _playTimer / _splashSeconds : -1f;
+            if (_waitShown) splash = -1f; // the logo was already shown during the wait: the tutorial card stays up instead
             if (splash >= 0f && !_splashSound) { _splashSound = true; PlaySfx(_sounds.Splash); }
             UpdateCameraFocus(dt);
             for (int i = 0; i < _cameras.Count && i < _cameraPoses.Count; i++)
@@ -220,6 +240,12 @@ public partial class ElfGame : MonoBehaviour
             // who does not jump during it stays inactive until his first jump.
             if (splash >= 0f) { }
             else if (_playTimer < _splashSeconds + _tutorialSeconds) tutorial = true;
+            if (tutorial)
+            {
+                float tT = _playTimer - _splashSeconds;
+                tutRemain = Mathf.Min(1f, 1f - tT / _tutorialSeconds);
+                tutAlpha = Mathf.Clamp01(Mathf.Min(_waitShown ? 1f : tT, _tutorialSeconds - tT) / 0.45f); // (no fade in when already up)
+            }
             else if (!_tutorialDone)
             {
                 _tutorialDone = true;
@@ -254,12 +280,13 @@ public partial class ElfGame : MonoBehaviour
                 if (_switchTitle > 0f) { _switchTitle -= dt; message = ElfLoc.Get("SWITCH"); big = true; }
                 if (_santaTitle > 0f) { _santaTitle -= dt; message = ElfLoc.Get("SANTA"); big = true; }
                 UpdateMalfunction(elapsed, ref message, ref big);
+                _pace = Mathf.Lerp(1f, _paceSpeedEnd, Mathf.Clamp01(elapsed / Mathf.Max(1f, _playSeconds))); // the belt speeds up over the game
                 UpdateSpawn(dt * _flow, elapsed);
                 if (remaining <= 0f && PleyoGameManagerTemplate.Instance == null) _ownGameOver = true;
             }
         }
 
-        WindowX = Mathf.Max(WINDOW_SECONDS_MIN, 0.6f * GetEffectivePeriod()) * _beltSpeed;
+        WindowX = Mathf.Max(WINDOW_SECONDS_MIN, 0.6f * GetEffectivePeriod()) * _beltSpeed * _pace;
         // Ghost toys made while loading (no hitch before the countdown), still until the countdown.
         if (!_prefilled && _stations.Count > 0) Prefill();
         UpdateToys(dt);
@@ -276,7 +303,7 @@ public partial class ElfGame : MonoBehaviour
         TickMusic(dt, _endTime >= END_PAUSE);
         ElfToy.TickGlows(dt);
         if (_beltMaterial != null && _workshop != null)
-            _beltMaterial.mainTextureOffset += _workshop.BeltScroll * (_lineFrozen ? 0f : _beltSpeed * _flow * dt);
+            _beltMaterial.mainTextureOffset += _workshop.BeltScroll * (_lineFrozen ? 0f : _beltSpeed * _pace * _flow * dt);
         for (int i = 0; i < _stations.Count; i++)
             _stations[i].Tick(dt, time, playing, _toys);
         UpdateCrowns();
@@ -286,8 +313,7 @@ public partial class ElfGame : MonoBehaviour
         foreach (TMPro.TextMeshPro label in _sleighLabels) label.transform.localScale = Vector3.one * pop;
 
         UpdateScores();
-        float cueT = _playTimer - _splashSeconds;
-        UpdateTutorialCues(tutorial, Mathf.Clamp01(Mathf.Min(cueT, _tutorialSeconds - cueT) / 0.45f)); // halos on the buttons
+        UpdateTutorialCues(tutorial, tutAlpha); // halos on the buttons
         for (int i = 0; i < _huds.Count; i++)
         {
             _huds[i].SetTimer(timer);
@@ -297,12 +323,11 @@ public partial class ElfGame : MonoBehaviour
             for (int p = 0; p < players.Count; p++)
                 jumped[p] = _byTrampoline.TryGetValue(players[p], out KeyValuePair<ElfStation, int> slot) && slot.Key.IsMemberActive(slot.Value);
             // Tutorial card fades in and out.
-            float tutorialT = _playTimer - _splashSeconds;
-            _huds[i].SetTutorial(tutorial, 1f - tutorialT / _tutorialSeconds, jumped, Mathf.Clamp01(Mathf.Min(tutorialT, _tutorialSeconds - tutorialT) / 0.45f));
+            _huds[i].SetTutorial(tutorial, tutRemain, jumped, tutAlpha);
             _huds[i].SetSplash(splash);
             // Opening: the circle opens on the logo (splash).
             // Black (closed circle) while the game loads, then the circle opens on the logo (splash).
-            if (!gameOver) _huds[i].SetIris(state == EGameState.GAME_LOADING ? 0f : splash >= 0f ? Mathf.Clamp01(_playTimer / OPEN_IRIS_SECONDS) : 1f);
+            if (!gameOver) _huds[i].SetIris(state == EGameState.GAME_LOADING ? (_waitShown ? Mathf.Clamp01(_waitTimer / OPEN_IRIS_SECONDS) : 0f) : splash >= 0f ? Mathf.Clamp01(_playTimer / OPEN_IRIS_SECONDS) : 1f); // (opened during the wait for a jump)
             _huds[i].SetBigShake(AlarmText || DarkSantaTitle || _santaTitle > 0f ? 1f : 0f); // event titles shake
             _huds[i].ShowStats(playing); // gifts card during the play (the end board takes over)
         }
@@ -363,6 +388,9 @@ public partial class ElfGame : MonoBehaviour
     #endregion
 
     #region Input
+    float _loadingTime, _waitTimer;
+    bool _waitShown; // the wait for a first jump was shown (scene visible): no closed circle at the opening
+
     void OnPlayerJump(int trampolineId)
     {
         if (_endTime > 0f || _switchMoving) return; // end of the game (the elves celebrate) / elves moving to their new stations: no jumps
@@ -468,8 +496,9 @@ public partial class ElfGame : MonoBehaviour
         // A box / golden gift thrown on the belt sits at the spawner: wait until the spot is clear (no overlap).
         foreach (ElfToy other in _toys)
             if (other.IsMoving && Mathf.Abs(other.X - _spawnX) < ElfToy.BoxSize * 1.6f) { _spawnTimer = 0.1f; return; }
-        int[] beats = elapsed < 30f ? new[] { 3, 4, 4, 5 } : elapsed < 80f ? new[] { 2, 3, 3, 4 } : new[] { 2, 2, 3, 3, 4 };
-        _spawnTimer = beats[Random.Range(0, beats.Length)] * GetEffectivePeriod() * SpawnFactor() * Mathf.Lerp(1f, _malfunctionSpawnFactor, MalfunctionStrength);
+        // Beats between two toys: from _paceBeats.x at the start to _paceBeats.y at the end of the game, a little random.
+        float beats = Mathf.Lerp(_paceBeats.x, _paceBeats.y, Mathf.Clamp01(elapsed / Mathf.Max(1f, _playSeconds))) + Random.Range(-0.35f, 0.6f);
+        _spawnTimer = Mathf.Max(1.4f, beats) * GetEffectivePeriod() * SpawnFactor() * Mathf.Lerp(1f, _malfunctionSpawnFactor, MalfunctionStrength);
         ElfToy toy = new ElfToy();
         toy.Init(_world, _spawnX, _beltY, _spawned++ % 2);
         toy.SetGhost(!_lineLive);
@@ -560,11 +589,12 @@ public partial class ElfGame : MonoBehaviour
                     station.ShowMissed();
                 }
             }
-            toy.Tick(dt, _lineFrozen ? 0f : _beltSpeed * _flow * SpeedMult(toy.X), _beltY); // _flow: the belt slows down / stops for the role switch
+            toy.Tick(dt, _lineFrozen ? 0f : _beltSpeed * _pace * _flow * SpeedMult(toy.X), _beltY); // _flow: the belt slows down / stops for the role switch
             RefreshOwner(toy); // also when the toy enters the next screen
             if (toy.X >= _endX)
             {
-                toy.Fall(_beltSpeed);
+                toy.Fall(_beltSpeed, BinFloor());
+                StartCoroutine(BinCheck(toy));
                 _toys.RemoveAt(i);
                 _binned.Add(toy);
                 if (_binned.Count > MAX_BIN_TOYS)

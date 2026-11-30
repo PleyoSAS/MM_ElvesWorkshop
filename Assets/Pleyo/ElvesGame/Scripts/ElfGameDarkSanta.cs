@@ -72,8 +72,9 @@ public partial class ElfGame
             _darkSantaTitle = 2.8f;
             yield return new WaitForSeconds(2f);
             yield return TubeAppear(_santaWalker);
+            PlaySfx(_sounds.VillainHere); // "I'm here!"
         }
-        else if (_santaWalker.AppearFade) yield return _santaWalker.Appear(); // fades in
+        else if (_santaWalker.AppearFade) { yield return _santaWalker.Appear(); PlaySfx(_sounds.VillainHere); } // fades in, "I'm here!"
         _santaWalker.StartWalk(false);
         // Announced at the 3rd point of his path ("Dark Santa is here!", the scene turns grey).
         int points = _santaWalker.Spline.PointCount;
@@ -157,7 +158,7 @@ public partial class ElfGame
         for (float t = 0f; t < hold; t += Time.deltaTime) { if (toy.Root == null) yield break; toy.Root.position = hands(); yield return null; }
         Vector3 start = hands();
         // Lands in a gap of the belt (where no toy will be when it lands).
-        s = FreeBeltS(s, _beltSpeed * _flow * fly);
+        s = FreeBeltS(s, _beltSpeed * _pace * _flow * fly);
         toy.X = s;
         // Thick dark trail along the throw.
         GameObject trailHolder = new GameObject("ThrowTrail");
@@ -191,7 +192,7 @@ public partial class ElfGame
     float FreeBeltS(float s, float ahead, float range = 6f, bool strict = false, bool reserve = true)
     {
         float gap = ElfToy.BoxSize * 2f;
-        float speed = Mathf.Max(0.01f, _beltSpeed * _flow);
+        float speed = Mathf.Max(0.01f, _beltSpeed * _pace * _flow);
         float landing = Time.time + ahead / speed;
         _dropsInFlight.RemoveAll(d => Time.time > d.y + 3f);
         int steps = Mathf.CeilToInt(range / 0.2f) * 2;
@@ -776,6 +777,7 @@ public partial class ElfGame
         if (_darkSantaLights) { StopTremor(); _darkSantaLights = false; _darkSantaLightLevel = 0f; }
         StopAllCoroutines();
         if (_santaWalker != null) _santaWalker.StopWalk();
+        StopSneak(); // a sneak still on: his bubble and his copies go, the top HUD comes back
         foreach (ElfToy toy in _heldHazards) toy.Destroy();
         _heldHazards.Clear();
         foreach (GameObject tube in _tubes) if (tube != null) Destroy(tube);

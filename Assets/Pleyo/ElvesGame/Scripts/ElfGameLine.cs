@@ -121,5 +121,7 @@ public partial class ElfGame
     {
         _lineLive = true;
         foreach (ElfToy toy in _toys) toy.SetGhost(false);
+        // The see-through toys of the countdown that fell into the bin: no use any more, gone in a puff.
+        foreach (ElfToy toy in _binned.ToArray()) if (toy.Ghost) StartCoroutine(VanishBinned(toy));
     }
 }

@@ -24,6 +24,9 @@ public partial class ElfGame
     IEnumerator SantaChimneyEvent(GameObject source)
     {
         _santaActive = true;
+        // Title first ("Ho ho ho! Golden gifts!"), alone, so the chimney and Santa do not hide it.
+        _santaTitle = 2.5f;
+        yield return new WaitForSeconds(2.3f);
         Vector3 top = _giftPile.position;
         // One Santa per screen, upside down, facing its camera.
         float h = 2f;
@@ -66,7 +69,6 @@ public partial class ElfGame
         ElfSound laugh = _sounds.SantaLaugh != null && _sounds.SantaLaugh.Clip != null ? _sounds.SantaLaugh
             : new ElfSound { Clip = _sounds.DarkSantaLaugh.Clip, Volume = _sounds.DarkSantaLaugh.Volume, Pitch = 1f, PitchVariation = 0f };
         PlaySfx(laugh);
-        _santaTitle = 2.5f;
         StartCoroutine(ChimneyBulge(chimney));
         Vector3 hidden = down + Vector3.up * h, shown = down + Vector3.up * (h * 0.5f); // root = feet, up in the chimney
         foreach (Transform s in _introSantas) { s.position = hidden; s.gameObject.SetActive(true); SantaSpot(s, h); }
@@ -95,7 +97,7 @@ public partial class ElfGame
         float startS = _spawnX + 3f;
         while (Time.time < end)
         {
-            float s = FreeBeltS(startS, _beltSpeed * _flow * _goldenFlight, 3f, true);
+            float s = FreeBeltS(startS, _beltSpeed * _pace * _flow * _goldenFlight, 3f, true);
             if (float.IsNaN(s)) { yield return new WaitForSeconds(0.15f); continue; }
             StartCoroutine(ChimneyBulge(chimney));
             ChimneySmoke(down, 1.2f);
