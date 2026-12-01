@@ -20,6 +20,20 @@ public class ElfTeam
         }
     }
 
+    /// <summary>Machines of this team on a 6-player screen (ElfStation.Chain): parts needed to complete the step.</summary>
+    public int ChainCount
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 0; i < Machines.Count; i++) if (Machines[i].Chain) n++;
+            return n;
+        }
+    }
+
+    /// <summary>Machines sharing the toys by lanes (not chained).</summary>
+    public int LaneMachines => Machines.Count - ChainCount;
+
     public bool HasPlayers
     {
         get

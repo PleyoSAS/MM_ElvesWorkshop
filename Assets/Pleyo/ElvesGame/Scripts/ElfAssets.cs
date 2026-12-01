@@ -65,4 +65,6 @@ public class ElfAssets : ScriptableObject
     public Sprite GiftTagLeft, GiftTagRight;
     [Tooltip("Timer text: thick brown outline and drop shadow (Fonts/Fredoka Timer.mat).")]
     public Material FontTimer;
+    [Tooltip("Close cross of the Player Template (window_close), shown top right in debug mode only.")]
+    public Sprite CloseCross;
 }

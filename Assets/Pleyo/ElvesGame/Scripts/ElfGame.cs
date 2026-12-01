@@ -158,6 +158,7 @@ public partial class ElfGame : MonoBehaviour
         _boardsRoot.SetParent(_world, false);
         _boards.Build(_boardsRoot, _teams.Count, null, _stations, GetPlayerColor, GetPlayerLetter, _beltY - 0.05f, _beltFrontZ - 0.03f);
         BuildViews();
+        SetupCloseCross(); // debug mode: small close cross top right (ElfGameClose.cs)
         ApplyLighting();
         if (SantaIntroSeconds > 0f) SetBackgroundSantas(false); // the decor Santa only shows up once the intro Santa has left
         // The template counts the game time from MyGameManager.Start, possibly before this setup: give it the real total
@@ -363,6 +364,7 @@ public partial class ElfGame : MonoBehaviour
     {
         if (_quitRequested) return;
         _quitRequested = true;
+        Debug.Log("ElfGame: QuitGame");
         if (PleyoGameManagerTemplate.Instance != null) PleyoGameManagerTemplate.Instance.ApplicationQuit();
         else Application.Quit();
     }
@@ -519,7 +521,7 @@ public partial class ElfGame : MonoBehaviour
         {
             if ((team.Steps & ~ElfToy.LOAD) == 0) continue;
             steps++;
-            if (team.Machines.Count > 1) doubled++;
+            if (team.LaneMachines > 1) doubled++; // (chained machines: each one works on every toy, like a single machine)
         }
         return doubled == 0 ? 1f : doubled == steps ? 0.6f : 0.8f;
     }
@@ -591,6 +593,7 @@ public partial class ElfGame : MonoBehaviour
             }
             toy.Tick(dt, _lineFrozen ? 0f : _beltSpeed * _pace * _flow * SpeedMult(toy.X), _beltY); // _flow: the belt slows down / stops for the role switch
             RefreshOwner(toy); // also when the toy enters the next screen
+            RefreshPips(toy);
             if (toy.X >= _endX)
             {
                 toy.Fall(_beltSpeed, BinFloor());
@@ -801,7 +804,8 @@ public partial class ElfGame : MonoBehaviour
         }
         // Lane = owner of every other toy, only when the team has 2 machines (-1: the machine takes every toy).
         foreach (ElfTeam team in _teams)
-            for (int i = 0; i < team.Machines.Count; i++) team.Machines[i].Lane = team.Machines.Count > 1 ? i : -1;
+            for (int i = 0; i < team.Machines.Count; i++) team.Machines[i].Lane = team.Machines[i].BaseLane = team.Machines.Count > 1 ? i : -1;
+        UpdateChains();
         // Scene machine groups are templates (cloned per machine): hide them.
         if (_sceneMachines != null)
             foreach (string name in SCENE_STATIONS)

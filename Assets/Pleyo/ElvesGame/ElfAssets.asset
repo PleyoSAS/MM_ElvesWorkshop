@@ -81,3 +81,4 @@ MonoBehaviour:
   GiftTagLeft: {fileID: 21300000, guid: 6e55a7a29dece9c46a5f38e8f2d3214f, type: 3}
   GiftTagRight: {fileID: 21300000, guid: fc8ee4ff49f24bd49b1830297f26d3ee, type: 3}
   FontTimer: {fileID: 2100000, guid: fee3236fc986d2f478176660188dbe4c, type: 2}
+  CloseCross: {fileID: 21300000, guid: bcadbfd8c456b7341ab8531cafe07986, type: 3}

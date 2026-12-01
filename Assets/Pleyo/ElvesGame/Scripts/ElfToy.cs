@@ -18,6 +18,16 @@ public class ElfToy
     public int Kind;
     public bool Unfinished;
     public int HandledStations;
+    /// <summary>Number of the toy (logs).</summary>
+    public int Id { get; private set; }
+    static int _nextId;
+    /// <summary>6-player screens: stations (bit = station index) that did their part on this toy.</summary>
+    public int ChainHits;
+    // 6-player screens: parts done / needed of each step (Carve, Paint, Wrap) before it counts as done.
+    readonly int[] _parts = new int[3], _partsNeeded = new int[3];
+    Vector3 _rawBase;
+    GameObject[] _pips;
+    int _pipsKey = -1;
     public bool IsMoving => _state == 0;
     /// <summary>0 to 1: the toys on the belt hop and wobble (machine malfunction shaking the belt).</summary>
     public static float Jolt;
@@ -43,12 +53,13 @@ public class ElfToy
     GameObject _ownerRing;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Glowing.Clear(); GhostMaterials.Clear(); ByRoot.Clear(); _block = null; Jolt = 0f; }
+    static void ResetStatics() { Glowing.Clear(); GhostMaterials.Clear(); ByRoot.Clear(); _block = null; Jolt = 0f; _nextId = 0; }
 
     public void Init(Transform parent, float x, float beltY, int kind)
     {
         X = x;
         Kind = kind;
+        Id = ++_nextId;
         Root = new GameObject("Toy").transform;
         Root.SetParent(parent, false);
         PlaceOnBelt(beltY);
@@ -67,6 +78,7 @@ public class ElfToy
         Match(_gift, boxSize);
         _carvedBase = _carved.transform.localScale;
         _giftBase = _gift.transform.localScale;
+        _rawBase = _raw.transform.localScale;
         Root.rotation = facing;
         if (carvedIndex >= 0 && a.CarvedMainColors != null && carvedIndex < a.CarvedMainColors.Length) _carvedMain = a.CarvedMainColors[carvedIndex];
         if (giftIndex >= 0 && a.PresentMainColors != null && giftIndex < a.PresentMainColors.Length) _giftMain = a.PresentMainColors[giftIndex];
@@ -142,6 +154,69 @@ public class ElfToy
         }
         Refresh();
         if (added != 0 && !Ghost) ElfArt.Sparkle(Root.position + Vector3.up * SIZE * 0.6f, ElfArt.StepColors[ElfStation.FirstStep(added)]);
+    }
+
+    /// <summary>6-player screens: one part of a step (Carve, Paint or Wrap) by one machine; the step is done (Apply) at
+    /// the needed-th part. In between, the toy shows how far it is: raw block cut down (carve), colors coming in (paint),
+    /// paper rising around the toy (wrap). Once done, an extra part (another screen's machine) only recolors it.</summary>
+    public void ApplyPart(int steps, int needed, Color color)
+    {
+        int s = Mathf.Clamp(ElfStation.FirstStep(steps & ~LOAD), 0, 2);
+        int bit = 1 << s;
+        if ((Done & bit) != 0 || needed <= 1)
+        {
+            _parts[s]++;
+            if ((Done & bit) != 0)
+            {
+                // Step already done: this player's touch recolors it (paint / wrap) and sparkles.
+                if (s == 1) _paintColor = color;
+                if (s == 2 && !IsHazard && !IsGolden) _wrapColor = color;
+                Refresh();
+                if (!Ghost) ElfArt.Sparkle(Root.position + Vector3.up * SIZE * 0.6f, ElfArt.StepColors[s]);
+                return;
+            }
+            Apply(steps, color);
+            return;
+        }
+        _partsNeeded[s] = needed;
+        _parts[s]++;
+        if (s == 1) _paintColor = color;
+        if (s == 2 && !IsHazard && !IsGolden) _wrapColor = color;
+        if (_parts[s] >= needed) { Apply(steps, color); return; }
+        Refresh();
+        if (!Ghost) ElfArt.Sparkle(Root.position + Vector3.up * SIZE * 0.6f, ElfArt.StepColors[s]);
+    }
+
+    /// <summary>Parts of this step done on the toy (6-player screens).</summary>
+    public int PartsDone(int steps) { return _parts[Mathf.Clamp(ElfStation.FirstStep(steps & ~LOAD), 0, 2)]; }
+
+    /// <summary>Progress (0..1) of a step not done yet, by parts (6-player screens); 0 when no part.</summary>
+    float Partial(int s) { return (Done & (1 << s)) != 0 || _partsNeeded[s] <= 1 ? 0f : Mathf.Clamp01((float)_parts[s] / _partsNeeded[s]); }
+
+    /// <summary>6-player screens: one dot per machine of the screen, on the belt in front of the toy, in the player's color once his
+    /// part is done (grey before). count 0 hides them. key: cheap change test (no update when the same).</summary>
+    public void SetPips(int count, Color[] colors, bool[] done, int key)
+    {
+        if (key == _pipsKey) return;
+        _pipsKey = key;
+        if (count <= 0) { if (_pips != null) foreach (GameObject p in _pips) if (p != null) p.SetActive(false); return; }
+        if (_pips == null || _pips.Length < count)
+        {
+            GameObject[] old = _pips;
+            _pips = new GameObject[count];
+            for (int i = 0; i < count; i++)
+                _pips[i] = old != null && i < old.Length ? old[i] : ElfArt.Prim(PrimitiveType.Sphere, Root, Vector3.zero, Vector3.one * 0.2f, Color.grey, "Pip");
+        }
+        // In a row on the belt in front of the toy (camera side: not hidden by the machine heads).
+        for (int i = 0; i < _pips.Length; i++)
+        {
+            bool on = i < count;
+            _pips[i].SetActive(on);
+            if (!on) continue;
+            _pips[i].transform.localPosition = new Vector3((i - (count - 1) * 0.5f) * 0.36f, 0.16f, -0.8f);
+            _pips[i].transform.localScale = Vector3.one * (done[i] ? 0.32f : 0.2f);
+            ElfArt.SetColor(_pips[i], done[i] ? colors[i] : new Color(0.25f, 0.25f, 0.28f));
+        }
     }
 
     /// <summary>Ghost toy (countdown): 75% transparent, transformed automatically by the machines it passes, not
@@ -443,7 +518,7 @@ public class ElfToy
         if (sparkle != null) renderer.sharedMaterial = sparkle.sharedMaterial;
         ps.Play();
     }
-    public void Hold() { _state = 1; SetOwner(null); }
+    public void Hold() { _state = 1; SetOwner(null); SetPips(0, null, null, -2); }
 
     /// <summary>Back on the belt at distance X (moved by the belt again).</summary>
     public void Release(float beltY) { _state = 0; PlaceOnBelt(beltY); }
@@ -464,6 +539,7 @@ public class ElfToy
     {
         _state = 2;
         SetOwner(null);
+        SetPips(0, null, null, -2);
         _mark.transform.SetParent(null);
         Object.Destroy(_mark.gameObject);
         Bounds b = ElfArt.GetBounds(Root.gameObject);
@@ -529,11 +605,16 @@ public class ElfToy
             Color robotColor = (Done & PAINT) != 0 ? (_paintColor ?? new Color(0.3f, 0.85f, 0.25f)) : new Color(0.08f, 0.08f, 0.1f);
             foreach (Renderer r in _robotBody) r.sharedMaterial = ElfArt.Mat(robotColor);
         }
-        _gift.SetActive(wrapped);
+        // 6-player screens, step in progress: paper rising around the toy (wrap), raw block cut down (carve).
+        float wrapPart = Partial(2);
+        _gift.SetActive(wrapped || wrapPart > 0f);
+        _raw.transform.localScale = _rawBase * (1f - 0.3f * Partial(0));
         // Stage size (ElfGame > Toys): carved, painted (same model), gift.
         _carved.transform.localScale = _carvedBase * ((Done & PAINT) != 0 ? PaintedScale : CarvedScale);
-        _gift.transform.localScale = _giftBase * GiftScale;
-        bool painted = (Done & PAINT) != 0;
+        _gift.transform.localScale = wrapPart > 0f && !wrapped
+            ? Vector3.Scale(_giftBase * GiftScale, new Vector3(1.12f, Mathf.Lerp(0.3f, 0.85f, wrapPart), 1.12f))
+            : _giftBase * GiftScale;
+        bool painted = (Done & PAINT) != 0 || Partial(1) > 0f;
         Material wood = ElfArt.Assets != null ? ElfArt.Assets.UnpaintedWood : null;
         for (int i = 0; i < _carvedRenderers.Length; i++)
             SetMaterials(_carvedRenderers[i], _carvedSource[i], painted ? null : wood, _carvedMain, painted ? _paintColor : null);
@@ -555,13 +636,18 @@ public class ElfToy
     void UpdateBlocks()
     {
         if (_block == null) _block = new MaterialPropertyBlock();
-        bool any = Unfinished || _glow > 0f;
+        // 6-player screens, paint in progress: the colors come in part by part (wood tint fading out).
+        float paintPart = Partial(1);
+        bool tint = paintPart > 0f && !Ghost;
+        Color paintTint = Color.Lerp(new Color(0.86f, 0.68f, 0.46f), Color.white, paintPart);
+        bool any = Unfinished || _glow > 0f || tint;
         for (int i = 0; i < _all.Length; i++)
         {
             if (_all[i] == null) continue;
             if (!any) { _all[i].SetPropertyBlock(null); continue; }
             _block.Clear();
             if (Unfinished) _block.SetColor(BaseColorId, ElfArt.Unfinished);
+            else if (tint && _all[i].transform.IsChildOf(_carved.transform)) _block.SetColor(BaseColorId, paintTint);
             _block.SetColor(EmissionId, _glowColor * (_glow * 1.5f));
             _all[i].SetPropertyBlock(_block);
         }

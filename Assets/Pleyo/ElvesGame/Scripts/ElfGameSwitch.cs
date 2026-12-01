@@ -53,6 +53,7 @@ public partial class ElfGame
 
         // The stations take their new players.
         foreach (KeyValuePair<ElfStation, ElfStation.MemberBlock> move in moves) move.Key.SetMembers(move.Value);
+        UpdateChains(); // 6 players on a screen: its machines chained (ElfGameSixPlayers.cs)
         _byTrampoline.Clear();
         foreach (ElfStation station in _stations)
             for (int m = 0; m < station.Members.Count; m++) _byTrampoline[station.Members[m]] = new KeyValuePair<ElfStation, int>(station, m);

@@ -50,6 +50,11 @@ public class ElfStation
     public ElfTeam Team;
     /// <summary>Toy lane this machine owns (toy Kind) when its team has 2 machines; -1: every toy.</summary>
     public int Lane = -1;
+    /// <summary>Lane given at build (index in the team when it has 2+ machines), restored when Chain goes off.</summary>
+    public int BaseLane = -1;
+    /// <summary>6 players on this machine's screen (6 one-player machines, ElfGame.UpdateChains): every machine of the
+    /// screen does its own part of every toy (no lanes), so the toy takes 6 steps on that screen, one per player.</summary>
+    public bool Chain;
 
     ElfGame _game;
     bool[] _active;
@@ -421,7 +426,21 @@ public class ElfStation
         if (byBot && best.Unfinished && (Steps & ~ElfToy.LOAD) != 0)
             return false;
         // A player alone on the station paints / wraps in his color.
-        best.Apply(Steps, Members.Count == 1 ? _memberColors[0] : (Color?)null);
+        Color? color = Members.Count == 1 ? _memberColors[0] : (Color?)null;
+        if (Chain)
+        {
+            // 6 players on the screen: this machine does one part of its step (the step is done once every chain machine
+            // of the team did its part); the toy keeps which machines worked on it (dots in front of it).
+            int parts = Team != null ? Team.ChainCount : 1;
+            best.ChainHits |= bit;
+            best.ApplyPart(Steps, parts, color ?? _stepColor);
+            Debug.Log($"ElfStep: toy {best.Id} {Name} part {best.PartsDone(Steps)}/{parts} by {(Members.Count > 0 ? _game.GetPlayerLetter(Members[0]) : "-")}{(byBot ? " (bot)" : "")} chain");
+        }
+        else
+        {
+            best.Apply(Steps, color);
+            Debug.Log($"ElfStep: toy {best.Id} {Name} by {(Members.Count > 0 ? string.Join("", Members.ConvertAll(m => _game.GetPlayerLetter(m))) : "-")}{(byBot ? " (bot)" : "")}");
+        }
         _game.RefreshOwner(best);
         // The buttons and the transformed toy light up together (visual link).
         for (int i = 0; i < Avatars.Count; i++) Avatars[i].Glow();
@@ -450,6 +469,9 @@ public class ElfStation
         // Dark Santa's box: every machine may work on it (robot toy, painted, black gift); a bot claw loads it with 25%
         // risk per step done on it (0% untouched, 75% wrapped).
         if (toy.IsHazard && IsLoader) return !byBot || toy.BotRoll < toy.BotLoadChance;
+        // 6 players on the screen: every machine works on every toy once (its own part), even when the step was already
+        // completed upstream.
+        if (Chain) return true;
         int needed = Steps & ~ElfToy.LOAD;
         if (needed != 0 && (toy.Done & needed) == needed) return false;
         if (Lane < 0 || toy.Kind == Lane) return true;
