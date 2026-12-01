@@ -243,6 +243,14 @@ public class ElfStation
             label = machine.Find("Label");
         }
         _sign = ElfArt.Label(label, new Vector3(0f, 1f, 0f), "", 7f, ElfArt.SyncOk);
+        if (_onMachine)
+        {
+            // Feedback ("Missed!", "In sync!") in front of the machine, between the belt and the elves: never up under the
+            // top HUD (timer) whatever the number of players, and facing each screen camera (never mirrored).
+            _sign.transform.SetParent(station, false);
+            _sign.transform.localPosition = new Vector3(0f, Mathf.Lerp(_beltY, _standY, 0.5f) + 0.4f, Mathf.Min(_standZ, 0f) - 1.6f);
+        }
+        ElfGame.Billboards.Add(_sign.transform);
 
         for (int i = 0; i < n; i++)
         {

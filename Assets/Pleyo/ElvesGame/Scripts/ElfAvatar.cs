@@ -121,6 +121,7 @@ public class ElfAvatar
             _trail.emitting = false;
             // Absent player: only this pill stays (letter in the player color).
             _sign = ElfArt.Pill(Root, new Vector3(0f, SignY, -0.3f), $"<color=#{ColorUtility.ToHtmlStringRGB(color)}>{letter}</color>  {ElfLoc.Get("JUMP_TO_PLAY")}", 5.4f);
+            ElfGame.Billboards.Add(_sign.transform); // faces each screen camera (never mirrored)
         }
         _renderers = _body.GetComponentsInChildren<Renderer>(true);
         if (!robot)

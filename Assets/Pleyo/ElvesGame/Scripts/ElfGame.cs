@@ -122,6 +122,7 @@ public partial class ElfGame : MonoBehaviour
     void Awake()
     {
         Instance = this;
+        Billboards.Clear();
         ElfArt.Assets = _assets;
         ElfToy.BoxSize = _boxSize; ElfToy.CarvedScale = _carvedScale; ElfToy.PaintedScale = _paintedScale; ElfToy.GiftScale = _giftScale;
         _config = PleyoDLL_ConfigurationFileExtended.LoadConfigurationData();
@@ -167,6 +168,7 @@ public partial class ElfGame : MonoBehaviour
         StartMusic();
         if (_ceremonyDecor != null) _ceremonyDecor.SetActive(false);
         if (_ceremonyCamera != null) _ceremonyCamera.enabled = false;
+        if (!_facingHooked) { _facingHooked = true; UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += FaceLabels; } // texts facing each camera
         ElfInput.OnPlayerJump += OnPlayerJump;
         ElfInput.OnPlayerLand += OnPlayerLand;
         Debug.Log($"ElfGame: {_screens.Count} screen(s), {_stations.Count} station(s), input {_inputMethod}, BPM {_configBpm}");

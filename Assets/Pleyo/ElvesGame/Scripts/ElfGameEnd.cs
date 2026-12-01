@@ -235,7 +235,20 @@ public partial class ElfGame
     {
         foreach (Transform label in _ceremonyLabels)
             if (label != null) label.rotation = Quaternion.LookRotation(label.position - cam.transform.position);
+        // Station feedback signs and "Jump to play" pills: turned toward the camera drawing them (the ring's opposite
+        // screen saw them from behind, mirrored).
+        for (int i = Billboards.Count - 1; i >= 0; i--)
+        {
+            Transform t = Billboards[i];
+            if (t == null) { Billboards.RemoveAt(i); continue; }
+            if (!t.gameObject.activeInHierarchy) continue;
+            Vector3 d = t.position - cam.transform.position;
+            if (d.sqrMagnitude > 0.0001f) t.rotation = Quaternion.LookRotation(d);
+        }
     }
+
+    /// <summary>World texts that always face the screen camera rendering them (FaceLabels).</summary>
+    public static readonly List<Transform> Billboards = new List<Transform>();
 
     /// <summary>Ring / terraces ending: no podium. Every screen shows the same view of the gift socle (from screen 1's
     /// side); the teams stand on the floor in front of it, on both sides (1st and 2nd closest to the middle), all facing
