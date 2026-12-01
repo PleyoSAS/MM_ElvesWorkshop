@@ -6,6 +6,7 @@ using UnityEngine;
 /// Test options of a build, from the command line (nothing changes without them):
 /// -elfTiled: all screens tiled in the one window (like _forceTiledDisplays);
 /// -elfAutoplay: every player jumps by himself on the config beat (random phase, a few missed beats);
+/// -elfEnd &lt;seconds&gt;: the play ends that many seconds after the start (to test the ceremony and the flight);
 /// -elfShots &lt;folder&gt; [seconds]: a screenshot of the window every N seconds (default 12) + a line "ElfTest" in the
 /// Player.log with the machines, scores and toys at that moment.
 /// </summary>
@@ -17,13 +18,14 @@ public partial class ElfGame
 
     bool _autoplay;
     string _shotsFolder;
-    float _shotsEvery = 12f, _nextShot, _testStart = -1f;
+    float _shotsEvery = 12f, _nextShot, _testStart = -1f, _endAfter;
     int _shotIndex;
     readonly System.Collections.Generic.Dictionary<int, float> _autoNext = new System.Collections.Generic.Dictionary<int, float>();
 
     void InitTest()
     {
         _autoplay = HasArg("-elfAutoplay");
+        if (float.TryParse(ArgValue("-elfEnd") ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float end)) _endAfter = end;
         _shotsFolder = ArgValue("-elfShots");
         if (_shotsFolder != null)
         {
@@ -35,6 +37,7 @@ public partial class ElfGame
     void UpdateTest(float time)
     {
         if (_testStart < 0f) { _testStart = Time.realtimeSinceStartup; _nextShot = _shotsEvery; }
+        if (_endAfter > 0f && Time.realtimeSinceStartup - _testStart >= _endAfter) _ownGameOver = true;
         if (_autoplay && _endTime <= 0f)
         {
             float period = 60f / _configBpm;

@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Short scene before the ceremony (scene SantaFlight, loaded additively by ElfGame at the end of the play): Santa's
-/// sleigh flies over snowy houses in a cloudy sky, floating up and down on twinkling stars, a golden star trail behind it, drops a gift into every
-/// chimney and dashes away into the distance; the screen fades to white at the end (ElfGame then shows the ceremony).
+/// Last scene of the game, after the ceremony (scene SantaFlight, loaded additively by ElfGame at the end of the play):
+/// Santa's sleigh flies over snowy houses in a cloudy sky, floating up and down on twinkling stars, a golden star trail
+/// behind it, drops a gift into every chimney and dashes away into the distance; the game then closes.
 /// Every screen camera copies ViewCamera's pose. Path: the children of Path, in order (smooth curve through them).
+/// With several screens (Configure) the scene is one panorama: screen k shows slice k of N of the same wide view (ElfGame
+/// gives each camera an off-axis projection), the village is repeated sideways to fill it and the sleigh crosses the whole
+/// width, faster the more screens there are, then flies out.
 /// </summary>
 public class ElfSantaFlight : MonoBehaviour
 {
@@ -33,8 +36,12 @@ public class ElfSantaFlight : MonoBehaviour
     public float AwayScale = 1f;
     [Tooltip("How much the sleigh turns toward the depth when its path goes away from the camera (0: always side-on).")]
     [Range(0f, 1f)] public float DepthTurn = 0.25f;
-    [Tooltip("Seconds of the whole scene (the white fade included).")]
+    [Tooltip("Seconds of the whole scene (the white fade included) with one screen; Configure sets it for more screens.")]
     public float Duration = 7f;
+    [Tooltip("Panorama: the sleigh speed grows by this fraction of the 1-screen speed per extra screen (a screen is crossed faster, the total does not grow with the width).")]
+    public float SpeedPerExtraScreen = 0.35f;
+    [Tooltip("Panorama: gap (m) between two repeats of the village.")]
+    public float VillageGap = 8f;
     [Tooltip("Seconds of the white fade at the end.")]
     public float WhiteSeconds = 0.7f;
     [Tooltip("Part of the duration spent over the houses (the rest: dash away).")]
@@ -62,6 +69,14 @@ public class ElfSantaFlight : MonoBehaviour
     bool _playing;
 
     readonly List<Vector3> _points = new List<Vector3>();
+    readonly List<Vector3> _chimneyPoints = new List<Vector3>();
+    /// <summary>Screens of the panorama (1: the scene as authored).</summary>
+    public int Screens { get; private set; } = 1;
+    bool _configured;
+    // Panorama path: x of the first point, of the last-but-one and of the last, before (From) and after (To) widening.
+    float _fromFirst, _fromEnd, _toFirst, _toEnd, _toDash;
+    // x offsets of the village copies (the chimneys of the copies get a gift too).
+    readonly List<float> _copyOffsets = new List<float>();
 
     void Awake()
     {
@@ -70,12 +85,131 @@ public class ElfSantaFlight : MonoBehaviour
         if (StarAura != null) StarAura.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
 
+    /// <summary>Sets the scene for N screens side by side (once, before Play): village and hills repeated sideways (copies
+    /// of the existing objects), ground and snowfall widened, path stretched to cross the whole panorama, Duration set so
+    /// that one screen is crossed faster the more screens there are (SpeedPerExtraScreen). aspect: width / height of one
+    /// screen. One screen: nothing changes.</summary>
+    public void Configure(int screens, float aspect)
+    {
+        if (_configured || ViewCamera == null || Path == null || Path.childCount < 3) return;
+        _configured = true;
+        Screens = Mathf.Max(1, screens);
+        if (Screens == 1) return;
+        Transform cam = ViewCamera.transform;
+        // Half width seen by one screen at the depth of the path (the view is straight ahead: depth along its forward).
+        float halfPerMetre = Mathf.Tan(ViewCamera.fieldOfView * 0.5f * Mathf.Deg2Rad) * aspect;
+        float depth = 0f;
+        foreach (Transform p in Path) depth += Vector3.Dot(p.position - cam.position, cam.forward);
+        depth /= Path.childCount;
+        float half1 = halfPerMetre * depth, half = half1 * Screens, centre = cam.position.x;
+        int last = Path.childCount - 1;
+        float x0 = Path.GetChild(0).position.x, xEnd = Path.GetChild(last - 1).position.x, xDash = Path.GetChild(last).position.x;
+        // Same margins outside the view as with one screen: it enters, crosses and leaves the panorama the same way.
+        _fromFirst = x0;
+        _fromEnd = xEnd;
+        _toFirst = centre - half - Mathf.Max(2f, centre - half1 - x0);
+        _toEnd = centre + half + Mathf.Max(2f, xEnd - centre - half1);
+        _toDash = centre + half + Mathf.Max(6f, xDash - centre - half1);
+        float speed = Mathf.Abs(xEnd - x0) / (OverHouses * Duration) * (1f + SpeedPerExtraScreen * (Screens - 1));
+        Duration = Mathf.Abs(_toEnd - _toFirst) / speed / OverHouses;
+        Extend(halfPerMetre);
+    }
+
+    /// <summary>Repeats the village (houses, decor, lights, snow mounds) sideways as far as the panorama shows, and the
+    /// hills from 3 screens; widens the ground and the snowfall.</summary>
+    void Extend(float halfPerMetre)
+    {
+        List<Transform> village = new List<Transform>();
+        Transform houses = null, hills = null;
+        foreach (Transform t in transform)
+        {
+            if (t.name == "Houses") { houses = t; village.Add(t); }
+            else if (t.name == "Decor" || t.name == "String Lights" || t.name.StartsWith("SnowMound")) village.Add(t);
+            else if (t.name == "Hills") hills = t;
+            else if (t.name == "Ground") t.localScale = new Vector3(t.localScale.x * Screens * 2f, t.localScale.y, t.localScale.z);
+            else if (t.name == "Snow") WidenSnow(t);
+        }
+        Transform cam = ViewCamera.transform;
+        if (houses != null)
+        {
+            // Copies one village width apart, enough to fill the view at about 1.6 times the depth of the sleigh.
+            Bounds b = BoundsOf(houses);
+            float step = b.size.x + VillageGap;
+            float depth = Sleigh != null ? Vector3.Dot(Sleigh.position - cam.position, cam.forward) : 30f;
+            int copies = Mathf.Max(1, Mathf.CeilToInt((Screens * halfPerMetre * depth * 1.6f - b.extents.x) / step));
+            for (int j = -copies; j <= copies; j++)
+            {
+                if (j == 0) continue;
+                _copyOffsets.Add(j * step);
+                foreach (Transform g in village) Copy(g, j * step);
+            }
+        }
+        if (hills != null && Screens >= 3)
+        {
+            float step = BoundsOf(hills).size.x;
+            Copy(hills, -step);
+            Copy(hills, step);
+        }
+    }
+
+    void Copy(Transform source, float dx)
+    {
+        Transform copy = Instantiate(source, transform);
+        copy.name = source.name;
+        copy.position = source.position + Vector3.right * dx;
+    }
+
+    static Bounds BoundsOf(Transform root)
+    {
+        Bounds b = new Bounds(root.position, Vector3.zero);
+        foreach (Renderer r in root.GetComponentsInChildren<Renderer>()) b.Encapsulate(r.bounds);
+        return b;
+    }
+
+    /// <summary>The falling snow covers one screen: its emitter and its amount grow with the number of screens.</summary>
+    void WidenSnow(Transform snow)
+    {
+        foreach (ParticleSystem ps in snow.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.scale = new Vector3(shape.scale.x * Screens, shape.scale.y, shape.scale.z);
+            ParticleSystem.EmissionModule emission = ps.emission;
+            ParticleSystem.MinMaxCurve rate = emission.rateOverTime;
+            rate.constant *= Screens;
+            emission.rateOverTime = rate;
+            ParticleSystem.MainModule main = ps.main;
+            main.maxParticles *= Screens;
+        }
+    }
+
+    /// <summary>Panorama: the x of the path points is stretched so that the path goes from just off the left of the first
+    /// screen to just off the right of the last one; the last point (the dash away) keeps its distance past the edge.</summary>
+    void WidenPath()
+    {
+        int n = _points.Count;
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 p = _points[i];
+            p.x = i == n - 1 ? _toDash : Mathf.LerpUnclamped(_toFirst, _toEnd, Mathf.InverseLerp(_fromFirst, _fromEnd, p.x));
+            _points[i] = p;
+        }
+    }
+
     public void Play()
     {
         if (_playing) return;
         _playing = true;
         _points.Clear();
         if (Path != null) foreach (Transform p in Path) _points.Add(p.position);
+        if (Screens > 1) WidenPath();
+        _chimneyPoints.Clear();
+        if (Chimneys != null)
+            foreach (Transform c in Chimneys)
+            {
+                if (c == null) continue;
+                _chimneyPoints.Add(c.position);
+                foreach (float dx in _copyOffsets) _chimneyPoints.Add(c.position + Vector3.right * dx);
+            }
         StartCoroutine(Run());
     }
 
@@ -84,7 +218,7 @@ public class ElfSantaFlight : MonoBehaviour
         if (StarTrail != null) StarTrail.Play();
         if (StarAura != null) StarAura.Play();
         if (Bells != null) { AudioSource a = gameObject.AddComponent<AudioSource>(); a.spatialBlend = 0f; a.PlayOneShot(Bells, BellsVolume); }
-        bool[] dropped = new bool[Chimneys != null ? Chimneys.Length : 0];
+        bool[] dropped = new bool[_chimneyPoints.Count];
         Vector3 scale = Sleigh != null ? Sleigh.localScale : Vector3.one;
         Vector3 previous = Along(0f);
         Quaternion heading = Sleigh != null ? Sleigh.rotation : Quaternion.identity;
@@ -120,18 +254,19 @@ public class ElfSantaFlight : MonoBehaviour
             // A gift falls into each chimney the sleigh passes over (aimed so it lands as the sleigh is just past it).
             for (int i = 0; i < dropped.Length; i++)
             {
-                if (dropped[i] || Chimneys[i] == null || Sleigh == null) continue;
-                Vector3 to = Chimneys[i].position - Sleigh.position;
+                if (dropped[i] || Sleigh == null) continue;
+                Vector3 to = _chimneyPoints[i] - Sleigh.position;
                 Vector3 forward = Sleigh.forward;
                 to.y = 0f;
                 forward.y = 0f;
-                if (Vector3.Dot(to, forward) < 2.5f) { dropped[i] = true; StartCoroutine(DropGift(Sleigh.position + Vector3.down * 0.4f, Chimneys[i].position)); }
+                if (Vector3.Dot(to, forward) < 2.5f) { dropped[i] = true; StartCoroutine(DropGift(Sleigh.position + Vector3.down * 0.4f, _chimneyPoints[i])); }
             }
-            // Slow cinematic move: the camera travels a little and leans toward the sleigh while it is over the village.
+            // Slow cinematic move: the camera travels a little and, with one screen, leans toward the sleigh while it is over
+            // the village (a panorama is one fixed view: the screens would not match if it turned).
             if (cam != null)
             {
                 cam.position = camStart + camRot * CameraTravel * Mathf.SmoothStep(0f, 1f, Time01);
-                if (Sleigh != null && Time01 < OverHouses)
+                if (Sleigh != null && Time01 < OverHouses && Screens == 1)
                     camLook = Quaternion.Slerp(camRot, Quaternion.LookRotation(Sleigh.position - cam.position, Vector3.up), CameraFollow);
                 cam.rotation = Quaternion.Slerp(cam.rotation, camLook, Time.deltaTime * 3f);
             }
