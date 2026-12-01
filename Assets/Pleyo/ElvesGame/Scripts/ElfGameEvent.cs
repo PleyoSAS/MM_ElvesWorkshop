@@ -1,7 +1,8 @@
 using UnityEngine;
 
 /// <summary>Event "machine malfunction": twice per game the toy spawner goes haywire for 10-15 s: it shakes and
-/// wobbles, throws sparks, flashes red, and the boxes come out about twice as fast. "Machine malfunction!" is shown on
+/// wobbles, throws sparks, flashes red, the boxes come out about twice as fast and the belts go by jerks (faster, slower,
+/// faster: every box follows; spacing kept catchable), back to normal at the end. "Machine malfunction!" is shown on
 /// every screen when it starts.</summary>
 public partial class ElfGame
 {
@@ -14,6 +15,43 @@ public partial class ElfGame
     [Tooltip("Ramp up before / ramp down after (s).")]
     [SerializeField] float _malfunctionRamp = 1.5f;
     [SerializeField] float _malfunctionSpawnFactor = 0.45f;
+    [Tooltip("Belt speed during a malfunction: jerky steps between these factors (x the normal speed).")]
+    [SerializeField] Vector2 _malfunctionBeltSpeed = new Vector2(0.6f, 1.6f);
+    [Tooltip("Seconds between two belt speed steps (min, max).")]
+    [SerializeField] Vector2 _malfunctionBeltStep = new Vector2(1f, 2f);
+    [Tooltip("Seconds to reach the new speed (short: a jolt).")]
+    [SerializeField] float _malfunctionBeltJolt = 0.25f;
+    [Tooltip("Smallest change between two steps (x the normal speed), so each step shows.")]
+    [SerializeField] float _malfunctionBeltMinChange = 0.35f;
+    [Tooltip("Smallest time between two boxes at the machines while the belt is jerky, in beats (playable).")]
+    [SerializeField] float _malfunctionMinGapBeats = 0.9f;
+
+    float _beltLevel = 1f, _beltTarget = 1f, _nextBeltStep;
+    /// <summary>Belt speed factor (malfunction steps, 1 otherwise): every box follows it.</summary>
+    float BeltSpeedMult => MalfunctionActive ? Mathf.Lerp(1f, _beltLevel, MalfunctionStrength) : 1f;
+
+    /// <summary>Malfunction: a box spawned on a slow belt may meet its neighbour on a fast one; the spawn gap keeps at
+    /// least _malfunctionMinGapBeats at the fastest step.</summary>
+    float MalfunctionMinGap()
+    {
+        if (!MalfunctionActive) return 0f;
+        float now = Mathf.Max(0.1f, BeltSpeedMult);
+        return _malfunctionMinGapBeats * GetEffectivePeriod() * Mathf.Max(1f, _malfunctionBeltSpeed.y) / now;
+    }
+
+    void StepBelt(float elapsed)
+    {
+        if (Time.time < _nextBeltStep) { _beltLevel = Mathf.MoveTowards(_beltLevel, _beltTarget, Time.deltaTime * Mathf.Abs(_malfunctionBeltSpeed.y - _malfunctionBeltSpeed.x) / Mathf.Max(0.02f, _malfunctionBeltJolt)); return; }
+        _nextBeltStep = Time.time + Random.Range(_malfunctionBeltStep.x, Mathf.Max(_malfunctionBeltStep.x, _malfunctionBeltStep.y));
+        float lo = Mathf.Min(_malfunctionBeltSpeed.x, _malfunctionBeltSpeed.y), hi = Mathf.Max(_malfunctionBeltSpeed.x, _malfunctionBeltSpeed.y);
+        float target = _beltTarget;
+        for (int i = 0; i < 12 && Mathf.Abs(target - _beltTarget) < Mathf.Min(_malfunctionBeltMinChange, (hi - lo) * 0.5f); i++) target = Random.Range(lo, hi);
+        // Alternates: after a fast step a slow one and back (speeds up, slows down, speeds up...).
+        if (_beltTarget > 1f && target > 1f) target = Mathf.Lerp(lo, 1f, Random.value);
+        else if (_beltTarget < 1f && target < 1f) target = Mathf.Lerp(1f, hi, Random.value);
+        _beltTarget = target;
+        Debug.Log($"ElfBelt: malfunction belt speed x{_beltTarget:0.00} at play {elapsed:0.0}s (strength {MalfunctionStrength:0.00})");
+    }
 
     float[] _malfunctionStarts;
     float _malfunctionEnd = -1f, _malfunctionBegin, _nextSpark;
@@ -61,6 +99,7 @@ public partial class ElfGame
         MalfunctionStrength = Mathf.Clamp01(Mathf.Min((elapsed - _malfunctionBegin) / ramp, left / ramp));
         AlarmText = elapsed - _malfunctionBegin < 2.6f;
         if (AlarmText) { message = ElfLoc.Get("MALFUNCTION"); big = true; }
+        StepBelt(elapsed);
         Tremor(MalfunctionStrength);
         _spawnerPop?.SetShake(MalfunctionStrength);
         _alarm.intensity = (Mathf.PingPong(Time.time * 16f, 1f) > 0.5f ? 14f : 2f) * MalfunctionStrength; // flashing
@@ -76,6 +115,8 @@ public partial class ElfGame
         {
             _malfunctionEnd = -1f;
             MalfunctionStrength = 0f;
+            _beltLevel = _beltTarget = 1f;
+            Debug.Log($"ElfBelt: malfunction over at play {elapsed:0.0}s, belt speed back to x1");
             _spawnerPop?.SetShake(0f);
             _alarm.enabled = false;
             StopTremor();

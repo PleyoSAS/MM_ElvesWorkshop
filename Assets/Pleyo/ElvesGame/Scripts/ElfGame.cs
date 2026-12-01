@@ -299,7 +299,7 @@ public partial class ElfGame : MonoBehaviour
                 if (_switchTitle > 0f) { _switchTitle -= dt; message = ElfLoc.Get("SWITCH"); big = true; }
                 if (_santaTitle > 0f) { _santaTitle -= dt; message = ElfLoc.Get("SANTA"); big = true; }
                 UpdateMalfunction(elapsed, ref message, ref big);
-                _pace = Mathf.Lerp(1f, _paceSpeedEnd, Mathf.Clamp01(elapsed / Mathf.Max(1f, _playSeconds))); // the belt speeds up over the game
+                _pace = Mathf.Lerp(1f, _paceSpeedEnd, Mathf.Clamp01(elapsed / Mathf.Max(1f, _playSeconds))) * BeltSpeedMult; // the belt speeds up over the game; jerky during a malfunction
                 UpdateRhythm(elapsed, ref message, ref big); // off-beats and gift rushes (ElfGameRhythm.cs)
                 UpdateSpawn(dt * _flow, elapsed);
                 if (remaining <= 0f && PleyoGameManagerTemplate.Instance == null) _ownGameOver = true;
@@ -527,6 +527,7 @@ public partial class ElfGame : MonoBehaviour
         // Beats between two toys: from _paceBeats.x at the start to _paceBeats.y at the end of the game, a little random.
         float beats = Mathf.Lerp(_paceBeats.x, _paceBeats.y, Mathf.Clamp01(elapsed / Mathf.Max(1f, _playSeconds))) + Random.Range(-0.35f, 0.6f);
         _spawnTimer = Mathf.Max(1.4f, beats) * GetEffectivePeriod() * SpawnFactor() * Mathf.Lerp(1f, _malfunctionSpawnFactor, MalfunctionStrength) * RushFactor;
+        _spawnTimer = Mathf.Max(_spawnTimer, MalfunctionMinGap()); // jerky belt: never two boxes too close to catch
         ElfToy toy = new ElfToy();
         toy.Init(_world, _spawnX, _beltY, _spawned++ % 2);
         toy.SetGhost(!_lineLive);
