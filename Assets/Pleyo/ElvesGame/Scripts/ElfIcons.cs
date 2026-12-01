@@ -3,7 +3,8 @@ using UnityEngine;
 
 /// <summary>Pictures of the tutorial, rendered at start in a small studio far below the workshop (own camera and point
 /// light, nothing else in range): the machine of the screen with an elf on its button and a toy under it, and the toy
-/// stages (raw box, carved, painted, gift). Background = the tutorial panel color.</summary>
+/// stages (raw box, carved, painted, gift). Transparent background (alpha), edge colors bled outward so the pictures
+/// show no square nor light halo on any background.</summary>
 public static class ElfIcons
 {
     public static readonly Color Panel = new Color32(0xE8, 0xEE, 0xF6, 255);
@@ -130,7 +131,7 @@ public static class ElfIcons
         cam.nearClipPlane = 0.1f;
         cam.farClipPlane = distance * 3f;
         cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = Panel;
+        cam.backgroundColor = new Color(Panel.r, Panel.g, Panel.b, 0f); // transparent: no square around the picture
         cam.enabled = false;
         Light light = new GameObject("IconLight").AddComponent<Light>();
         light.transform.SetParent(root, false);
@@ -147,10 +148,47 @@ public static class ElfIcons
         RenderTexture.active = rt;
         Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
         tex.ReadPixels(new Rect(0f, 0f, width, height), 0, 0);
+        BleedEdges(tex);
+        tex.wrapMode = TextureWrapMode.Clamp;
         tex.Apply();
         RenderTexture.active = previous;
         cam.targetTexture = null;
         RenderTexture.ReleaseTemporary(rt);
         return Sprite.Create(tex, new Rect(0f, 0f, width, height), new Vector2(0.5f, 0.5f));
+    }
+
+    /// <summary>Transparent pixels next to the picture take the color of their opaque neighbours (alpha kept at 0), a few
+    /// pixels deep: the filtered edges blend toward the picture's own colors, not toward the background (no halo).</summary>
+    static void BleedEdges(Texture2D tex)
+    {
+        int w = tex.width, h = tex.height;
+        Color32[] px = tex.GetPixels32();
+        bool[] solid = new bool[px.Length];
+        for (int i = 0; i < px.Length; i++) { solid[i] = px[i].a > 8; if (!solid[i]) px[i].a = 0; }
+        for (int pass = 0; pass < 4; pass++)
+        {
+            bool[] next = (bool[])solid.Clone();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x;
+                    if (solid[i]) continue;
+                    int r = 0, g = 0, b = 0, n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int xx = x + dx, yy = y + dy;
+                            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                            int j = yy * w + xx;
+                            if (!solid[j]) continue;
+                            r += px[j].r; g += px[j].g; b += px[j].b; n++;
+                        }
+                    if (n == 0) continue;
+                    px[i] = new Color32((byte)(r / n), (byte)(g / n), (byte)(b / n), 0);
+                    next[i] = true;
+                }
+            solid = next;
+        }
+        tex.SetPixels32(px);
     }
 }
