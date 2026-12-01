@@ -4,7 +4,7 @@ using UnityEngine;
 /// <summary>
 /// 6 players on the same screen (and only then): every player has his own step on every toy. The screen's 6 machines
 /// (one player each) are "chained" (ElfStation.Chain): no lanes, each machine does its own part of every toy, and a step
-/// shared by several chained machines (e.g. Paint x4) is only done once all of them did their part. A toy thus takes 6
+/// shared by several chained machines of the screen (e.g. Paint x4) is only done once all of them did their part (counted per screen). A toy thus takes 6
 /// steps on that screen, one per player; dots in front of it show whose part is done (player color) or still to do (grey).
 /// 1 to 5 players on a screen: unchanged (lanes, one machine per toy).
 /// </summary>
@@ -28,6 +28,9 @@ public partial class ElfGame
         foreach (ElfStation station in _stations)
         {
             station.Chain = false;
+            station.ChainScreen.Clear();
+            station.ChainGroup.Clear();
+            station.ChainScreenId = -1;
             if (station.IsLoader) continue;
             int s = ScreenOf(station.MachineX);
             if (!byScreen.TryGetValue(s, out List<ElfStation> list)) byScreen[s] = list = new List<ElfStation>();
@@ -38,7 +41,14 @@ public partial class ElfGame
             List<ElfStation> list = pair.Value;
             if (list.Count != CHAIN_PLAYERS || !list.TrueForAll(st => st.Members.Count == 1)) continue;
             list.Sort((a, b) => a.MachineX.CompareTo(b.MachineX));
-            foreach (ElfStation station in list) station.Chain = true;
+            foreach (ElfStation station in list)
+            {
+                station.Chain = true;
+                station.ChainScreenId = pair.Key;
+                station.ChainScreen.AddRange(list);
+                // Parts of a step are counted per screen: this screen's machines doing the same step.
+                foreach (ElfStation other in list) if (other.Steps == station.Steps) station.ChainGroup.Add(other);
+            }
             _chainScreens[pair.Key] = list;
             Debug.Log($"ElfGame: screen {pair.Key + 1} has {CHAIN_PLAYERS} players: {CHAIN_PLAYERS} steps per toy ("
                 + string.Join(", ", list.ConvertAll(st => $"{st.Name} {GetPlayerLetter(st.Members[0])}")) + ")");

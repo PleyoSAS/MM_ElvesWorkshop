@@ -20,7 +20,7 @@ public class ElfTeam
         }
     }
 
-    /// <summary>Machines of this team on a 6-player screen (ElfStation.Chain): parts needed to complete the step.</summary>
+    /// <summary>Machines of this team on a 6-player screen (ElfStation.Chain; their parts are counted per screen).</summary>
     public int ChainCount
     {
         get

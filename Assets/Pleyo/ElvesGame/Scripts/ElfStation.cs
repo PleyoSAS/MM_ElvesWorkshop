@@ -55,6 +55,9 @@ public class ElfStation
     /// <summary>6 players on this machine's screen (6 one-player machines, ElfGame.UpdateChains): every machine of the
     /// screen does its own part of every toy (no lanes), so the toy takes 6 steps on that screen, one per player.</summary>
     public bool Chain;
+    /// <summary>Chained machines of this machine's screen (line order), and those of them doing the same step.</summary>
+    public readonly List<ElfStation> ChainScreen = new List<ElfStation>(), ChainGroup = new List<ElfStation>();
+    public int ChainScreenId = -1;
 
     ElfGame _game;
     bool[] _active;
@@ -429,12 +432,15 @@ public class ElfStation
         Color? color = Members.Count == 1 ? _memberColors[0] : (Color?)null;
         if (Chain)
         {
-            // 6 players on the screen: this machine does one part of its step (the step is done once every chain machine
-            // of the team did its part); the toy keeps which machines worked on it (dots in front of it).
-            int parts = Team != null ? Team.ChainCount : 1;
+            // 6 players on the screen: this machine does one part of its step, counted on its own screen only (the step
+            // is done once every chained machine of this step on this screen did its part); the toy keeps which
+            // machines worked on it (dots in front of it).
+            int parts = Mathf.Max(1, ChainGroup.Count);
             best.ChainHits |= bit;
             best.ApplyPart(Steps, parts, color ?? _stepColor);
-            Debug.Log($"ElfStep: toy {best.Id} {Name} part {best.PartsDone(Steps)}/{parts} by {(Members.Count > 0 ? _game.GetPlayerLetter(Members[0]) : "-")}{(byBot ? " (bot)" : "")} chain");
+            int stepDone = ChainGroup.FindAll(st => (best.ChainHits & (1 << st.Index)) != 0).Count;
+            int screenDone = ChainScreen.FindAll(st => (best.ChainHits & (1 << st.Index)) != 0).Count;
+            Debug.Log($"ElfStep: toy {best.Id} {Name} part {stepDone}/{parts} by {(Members.Count > 0 ? _game.GetPlayerLetter(Members[0]) : "-")}{(byBot ? " (bot)" : "")} chain screen {ChainScreenId + 1} {screenDone}/{ChainScreen.Count}");
         }
         else
         {
