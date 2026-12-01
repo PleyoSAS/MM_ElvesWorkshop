@@ -174,6 +174,7 @@ public class ElfAvatar
                         ears[(side + 1) / 2] = Matrix4x4.TRS(head.position + facing * new Vector3(side * 0.66f * s, 0.32f * s, 0f),
                             facing * Quaternion.Euler(0f, 0f, -side * 55f), new Vector3(0.16f, 0.62f, 0.28f) * s * _body.lossyScale.x);
                     SkinEars(m.transform, head, ears);
+                    ComputeCrownSeat(m, head);
                 }
             }
         }
@@ -292,14 +293,75 @@ public class ElfAvatar
         float k = _crownK;
         // Ease out back (overshoots, settles); a spin while popping, then a slow sway.
         float s = _crownOn ? 1f + 2.70158f * Mathf.Pow(k - 1f, 3f) + 1.70158f * Mathf.Pow(k - 1f, 2f) : k * k;
+        if (_crownOnHead)
+        {
+            // End screen: on the hat, child of the head bone (follows every move of the head); pops in from above it.
+            _crown.transform.localScale = Vector3.one * _seatScale * Mathf.Max(0f, s);
+            _crown.transform.localPosition = _seatPos + _seatRot * Vector3.up * ((1f - k) * 0.6f / Mathf.Max(0.0001f, _head.lossyScale.x));
+            _crown.transform.localRotation = _seatRot * Quaternion.Euler(0f, (1f - k) * 360f, 0f);
+            return;
+        }
         _crown.transform.localScale = Vector3.one * 1.1f * Mathf.Max(0f, s);
         _crown.transform.localPosition = new Vector3(0f, _height + 0.05f + (1f - k) * 0.6f, 0f);
         _crown.transform.localRotation = Quaternion.Euler(0f, (1f - k) * 360f + Mathf.Sin(time * 2f) * 8f, 0f);
     }
 
+    // End screen crown seat, in the head bone frame (ComputeCrownSeat).
+    Transform _head;
+    Vector3 _seatPos;
+    Quaternion _seatRot = Quaternion.identity;
+    float _seatScale = 1f;
+    bool _crownOnHead;
+
+    /// <summary>Where the crown sits on the hat, in the head bone frame: dropped from above the head along the elf's up
+    /// axis until its ring (inner radius of the spikes) touches the hat / hair / face mesh (rest pose, baked), so it
+    /// rests on the hat whatever its shape and never goes through it.</summary>
+    void ComputeCrownSeat(GameObject model, Transform head)
+    {
+        _head = head;
+        Quaternion up = _body.rotation;
+        Quaternion toElf = Quaternion.Inverse(up);
+        float worldScale = 1.1f * _body.lossyScale.x; // same size as during the game
+        float inner = CROWN_INNER * worldScale;
+        float seat = float.MinValue, top = float.MinValue;
+        Mesh baked = new Mesh();
+        foreach (SkinnedMeshRenderer r in model.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+        {
+            if (r.name != "Hat" && r.name != "Hairstyle" && r.name != "Faces") continue;
+            r.BakeMesh(baked, false); // (vertices come out at the model's world size here: no scale applied below)
+            Matrix4x4 m = Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one);
+            foreach (Vector3 v in baked.vertices)
+            {
+                Vector3 p = toElf * (m.MultiplyPoint3x4(v) - head.position);
+                top = Mathf.Max(top, p.y);
+                if (new Vector2(p.x, p.z).magnitude > inner) seat = Mathf.Max(seat, p.y); // the ring can't go below this
+            }
+        }
+        if (Application.isPlaying) Object.Destroy(baked); else Object.DestroyImmediate(baked);
+        if (top == float.MinValue) { seat = _height * 0.2f; }
+        else if (seat == float.MinValue) seat = top - 0.3f * worldScale; // all of it fits inside the ring: around its top
+        Vector3 world = head.position + up * new Vector3(0f, seat + 0.01f * worldScale, 0f);
+        _seatPos = head.InverseTransformPoint(world);
+        _seatRot = Quaternion.Inverse(head.rotation) * up;
+        _seatScale = worldScale / Mathf.Max(0.0001f, head.lossyScale.x);
+    }
+
+    /// <summary>Inner radius of the crown ring (spikes, ElfArt.Crown) at scale 1.</summary>
+    const float CROWN_INNER = 0.4f;
+
+    /// <summary>End screen: the crown goes on the hat, attached to the head bone (no more floating above the elf).</summary>
+    public void AttachCrownToHead()
+    {
+        if (_crown == null || _head == null || _crownOnHead) return;
+        _crownOnHead = true;
+        _crown.transform.SetParent(_head, false);
+        TickCrown(0f, Time.time);
+    }
+
     public void Celebrate()
     {
         _celebrating = true;
+        AttachCrownToHead(); // end screen: the crown on the hat, following the head
         KeepCelebrating();
     }
     bool _celebrating;
