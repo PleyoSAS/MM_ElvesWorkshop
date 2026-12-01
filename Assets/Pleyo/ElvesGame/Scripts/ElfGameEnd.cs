@@ -12,8 +12,8 @@ public partial class ElfGame
     Transform _ceremonySpots => _workshop != null ? _workshop.CeremonySpots : null;
 
     const float PODIUM_SCALE = 1.5f, END_PAUSE = 1.6f, END_WHITE_IN = 0.5f, END_WHITE_OUT = 0.6f, PODIUM_SECONDS = 8f, IRIS_SECONDS = 1.3f;
-    /// <summary>Results time: longer when Santa comes down to thank the elves (his bubble is not cut).</summary>
-    float PodiumSeconds => _ceremonySanta ? 11.5f : PODIUM_SECONDS;
+    /// <summary>Ceremony time (results), before Santa's flight.</summary>
+    float PodiumSeconds => PODIUM_SECONDS; // 8 s, then the white and Santa's flight
     bool _ceremonySanta;
     Vector3 _ceremonySantaSpot;
     const float ROW_STEP = 1.9f, SANTA_SLOTS = 1.6f; // ceremony row: metres between two elves; Santa takes 1.6 slots
@@ -22,8 +22,8 @@ public partial class ElfGame
     static readonly float[] PODIUM_X = { 0f, -3.3f, 3.3f, 6.6f }; // 1st in the middle, 2nd left, 3rd right, 4th
     static readonly Color[] PODIUM_COLORS = { new Color(1f, 0.78f, 0.15f), new Color(0.78f, 0.8f, 0.85f), new Color(0.8f, 0.5f, 0.25f), new Color(0.55f, 0.36f, 0.2f) };
 
-    [Header("Santa flight (before the ceremony)")]
-    [Tooltip("Short scene of Santa flying over the houses (scene SantaFlight, loaded additively at the end of the play), between \"Time's up!\" and the ceremony.")]
+    [Header("Santa flight (after the ceremony, then the game closes)")]
+    [Tooltip("Short scene of Santa flying over the houses (scene SantaFlight, loaded additively at the end of the play), after the ceremony; the game closes at its end.")]
     [SerializeField] bool _santaFlight = true;
     [SerializeField] string _santaFlightScene = "SantaFlight";
     ElfSantaFlight _flight;
@@ -32,7 +32,7 @@ public partial class ElfGame
     readonly List<CameraClearFlags> _flightFlags = new List<CameraClearFlags>();
     readonly List<float> _flightFov = new List<float>();
 
-    float _endTime, _nextConfetti;
+    float _endTime, _nextConfetti, _closeTime;
     bool _podiumBuilt, _irisSound;
     readonly List<Vector3> _podiumSpots = new List<Vector3>();
     readonly List<Color> _podiumColors = new List<Color>();
@@ -53,18 +53,28 @@ public partial class ElfGame
             LoadSantaFlight();
         }
         _endTime += dt;
-        float t = _endTime, flightStart = END_PAUSE + END_WHITE_IN;
+        // "Time's up!", white, ceremony (PodiumSeconds), white again, Santa's flight (scene SantaFlight), then the game
+        // closes. Without the flight scene: the circle closes on the ceremony and the game closes.
+        float t = _endTime, ceremonyStart = END_PAUSE + END_WHITE_IN;
         float white = 0f, iris = 1f, gauge = -1f;
+        bool board = false;
+        float p = t - ceremonyStart, flightStart = PodiumSeconds + END_WHITE_IN; // p: seconds into the ceremony
+        bool flightReady = _flight != null && _flight.ViewCamera != null;
         if (t < END_PAUSE) { message = ElfLoc.Get("TIME_UP"); big = true; }
-        else if (t < flightStart) white = (t - END_PAUSE) / END_WHITE_IN;
-        else if (!_flightOver) white = UpdateSantaFlight(t - flightStart);
-        else
+        else if (t < ceremonyStart) white = (t - END_PAUSE) / END_WHITE_IN;
+        else if (p < PodiumSeconds || !flightReady && !_flightStarted)
         {
             if (!_podiumBuilt) BuildPodium();
-            float p = t - flightStart - _flightSeconds;
+            board = true;
             white = 1f - p / END_WHITE_OUT;
             gauge = Mathf.Clamp01(1f - p / PodiumSeconds);
-            if (p >= PodiumSeconds) { iris = 1f - (p - PodiumSeconds) / IRIS_SECONDS; if (!_irisSound) { _irisSound = true; PlaySfx(_sounds.Iris); } }
+            if (p >= PodiumSeconds)
+            {
+                // No flight scene: the circle closes on the ceremony.
+                iris = 1f - (p - PodiumSeconds) / IRIS_SECONDS;
+                if (!_irisSound) { _irisSound = true; PlaySfx(_sounds.Iris); }
+                if (p >= PodiumSeconds + IRIS_SECONDS + 0.4f) QuitGame();
+            }
             else if (Time.time >= _nextConfetti && _podiumSpots.Count > 0)
             {
                 // Star bursts over the podium, in the teams' colors.
@@ -72,10 +82,25 @@ public partial class ElfGame
                 int k = Random.Range(0, _podiumSpots.Count);
                 ElfArt.Sparkle(_podiumSpots[k] + Random.insideUnitSphere * 1.2f, _podiumColors[k]);
             }
-            if (p >= PodiumSeconds + IRIS_SECONDS + 0.4f) QuitGame();
         }
-        // Ceremony camera followed every frame: it can be moved in the Scene view during Play (not saved).
-        if (_podiumBuilt && _ceremonyCamera != null)
+        else if (p < flightStart) { board = true; white = (p - PodiumSeconds) / END_WHITE_IN; } // white over the ceremony
+        else if (!_flightOver)
+        {
+            // Its last seconds: the black circle closes and the sound fades out (instead of its white).
+            float left = _flight != null ? _flight.Duration - (p - flightStart) : 0f;
+            white = UpdateSantaFlight(p - flightStart);
+            iris = Mathf.Clamp01(left / IRIS_SECONDS);
+            if (iris < 1f && !_irisSound) { _irisSound = true; PlaySfx(_sounds.Iris); }
+        }
+        else
+        {
+            iris = 0f; // end of the flight: black, then the game closes
+            _closeTime += dt;
+            if (_closeTime > 0.3f) QuitGame();
+        }
+        if (iris < 1f) AudioListener.volume = Mathf.Clamp01(iris); // sound fading out with the closing circle
+        // Ceremony camera followed every frame (not during the flight): it can be moved in the Scene view during Play.
+        if (_podiumBuilt && !_flightStarted && _ceremonyCamera != null)
             foreach (Camera cam in _cameras)
             {
                 cam.transform.SetPositionAndRotation(_ceremonyCamera.transform.position, _ceremonyCamera.transform.rotation);
@@ -85,8 +110,8 @@ public partial class ElfGame
         {
             _huds[i].SetWhite(Mathf.Clamp01(white));
             _huds[i].SetIris(Mathf.Clamp01(iris));
-            _huds[i].SetPodiumGauge(gauge, Mathf.CeilToInt(gauge * PodiumSeconds));
-            _huds[i].ShowBoard(_podiumBuilt, Gifts, UnfinishedLoaded);
+            _huds[i].SetPodiumGauge(board ? gauge : -1f, Mathf.CeilToInt(Mathf.Max(0f, gauge) * PodiumSeconds));
+            _huds[i].ShowBoard(_podiumBuilt && board, Gifts, UnfinishedLoaded);
         }
     }
 

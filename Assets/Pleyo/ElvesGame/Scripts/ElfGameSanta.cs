@@ -19,6 +19,7 @@ public partial class ElfGame
     [SerializeField] float _goldenStarsRate = 45f;
 
     ElfSplineWalker _santaEventWalker;
+    bool _decorLeaving;
     bool _santaStarted, _santaActive;
     float _santaTitle;
     ParticleSystem _goldenStars;
@@ -35,6 +36,13 @@ public partial class ElfGame
 
     void UpdateSantaEvent(float elapsed)
     {
+        // 1-screen map: the decor Santa walks out of view first (his spline), so he is never seen twice with the event's Santa.
+        if (_santaEvent && !_santaStarted && !_decorLeaving && _giftPile == null && elapsed >= _santaTime - DecorLeaveSeconds())
+        {
+            _decorLeaving = true;
+            SetBackgroundSantas(false, true);
+        }
+        if (_decorWalk != null) return; // the event waits until he is gone
         if (!_santaEvent || _santaStarted || elapsed < _santaTime || _darkSantaActive || _darkSantaLights || MalfunctionActive || _roleSwitching || (_giftPile != null && (_vacuumBusy || _tubes.Count > 0))) return; // ring: waits until the alien's tube has gone
         _santaStarted = true;
         _santaEventWalker = FindWalker(ElfSplineWalker.WalkerRole.Santa);
@@ -68,7 +76,7 @@ public partial class ElfGame
         while (Time.time < end)
         {
             // Only where the gift will land in a gap (no overlap), near him; else wait a little.
-            if (float.IsNaN(FreeBeltS(s, _beltSpeed * _flow * 1.05f, 2.5f, true, false))) { yield return new WaitForSeconds(0.15f); continue; }
+            if (float.IsNaN(FreeBeltS(s, _beltSpeed * _pace * _flow * 1.05f, 2.5f, true, false))) { yield return new WaitForSeconds(0.15f); continue; }
             yield return DropBox(santa, s, true);
         }
         StopGoldenStars();

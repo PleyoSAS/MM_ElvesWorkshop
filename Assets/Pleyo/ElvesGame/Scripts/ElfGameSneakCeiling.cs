@@ -44,6 +44,9 @@ public partial class ElfGame
         alien.PlayState("Idle", 0f);
         // One alien per camera, at the same place, each facing its own camera and drawn only by it (no turning around
         // from one camera to the next): copies of him for screens 2 to 4.
+        ElfFloatLegs relaxed = g.GetComponent<ElfFloatLegs>(); // legs relaxed while he floats (not standing straight); copied with him
+        if (relaxed == null) relaxed = g.gameObject.AddComponent<ElfFloatLegs>();
+        relaxed.Weight = 0f;
         int cams = Mathf.Max(1, _cameras.Count);
         Transform[] aliens = new Transform[cams];
         Animator[] animators = new Animator[cams];
@@ -69,11 +72,14 @@ public partial class ElfGame
                 foreach (Renderer r in renderers[i]) if (r != null) r.forceRenderingOff = own >= 0 && own != i;
         };
         if (cams > 1) UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += onlyOwn;
+        _sneakOnlyOwn = onlyOwn;
+        for (int i = 1; i < cams; i++) _sneakCopies.Add(aliens[i].gameObject);
         System.Action<string, float> play = (state, fade) =>
         {
             alien.PlayState(state, fade);
             for (int i = 1; i < cams; i++) if (animators[i] != null && animators[i].runtimeAnimatorController != null) animators[i].CrossFadeInFixedTime(state, fade);
         };
+        System.Action<float> legs = w => { for (int i = 0; i < cams; i++) if (aliens[i] != null) { ElfFloatLegs l = aliens[i].GetComponent<ElfFloatLegs>(); if (l != null) l.Weight = w; } };
         System.Action<Vector3, Vector3, float> place = (pos, s, spin) =>
         {
             for (int i = 0; i < cams; i++) if (aliens[i] != null) { aliens[i].position = pos; aliens[i].localScale = s; aliens[i].rotation = faces[i] * Quaternion.Euler(0f, spin, 0f); }
@@ -82,9 +88,11 @@ public partial class ElfGame
         {
             float k = Mathf.SmoothStep(0f, 1f, t);
             place(Vector3.Lerp(inside, feet, k), scale, (1f - k) * 180f); // slow spin, settling facing his camera
+            legs(k);
             yield return null;
         }
         place(feet, scale, 0f);
+        legs(1f);
         alien.DarkBurst();
         StartCoroutine(FadeBeam(beam, 0.5f)); // seen in his own colors while he talks (the beam comes back to lift him)
         beam = null;
@@ -93,10 +101,11 @@ public partial class ElfGame
         Sprite gift = ElfArt.Assets != null ? ElfArt.Assets.GiftIcon : null;
         string text = ElfLoc.Get("VILLAIN_SNEAK");
         play("Pointing", 0.3f);
-        bool plotting = false, laughed = false;
+        bool plotting = false, laughed = false, spoke = false;
         for (float t = 0f; t < _sneakTalk; t += Time.deltaTime)
         {
-            if (!laughed && t > 0.3f) { laughed = true; PlaySfx(SneakLaugh()); }
+            if (!spoke && t > 0.3f) { spoke = true; PlaySfx(_sounds.SneakVoice); } // "These gifts will be mine!" as his bubble pops in
+            if (!laughed && t > SneakLaughAt) { laughed = true; PlaySfx(SneakLaugh()); } // then his evil laugh (once, higher)
             if (!plotting && t > 2.6f) { plotting = true; play("Plotting", 0.4f); }
             Vector3 p = feet + Vector3.up * Mathf.Sin(t * 2.2f) * 0.2f; // floating bob
             place(p, scale, 0f);
@@ -116,19 +125,47 @@ public partial class ElfGame
         {
             float k = t * t;
             place(Vector3.Lerp(start, into, k), scale * Mathf.Lerp(1f, 0.35f, k), t * 720f);
+            legs(1f - t);
             yield return null;
         }
         if (cams > 1) UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= onlyOwn;
+        _sneakOnlyOwn = null;
+        _sneakCopies.Clear();
         foreach (Renderer r in renderers[0]) if (r != null) r.forceRenderingOff = false;
         for (int i = 1; i < cams; i++) if (aliens[i] != null) Destroy(aliens[i].gameObject);
         alien.HideNow();
         g.localScale = scale;
+        relaxed.Weight = 0f;
         _sneakOnStage = false;
         g.SetPositionAndRotation(savedPos, savedRot);
         StartCoroutine(FadeBeam(beam, 0.6f));
         _chimneyFocus = null;
         yield return TubeLeave(tube, t0, ceiling, width);
         _sneakActive = false; // his own event waits until the tube has gone
+    }
+
+    System.Action<UnityEngine.Rendering.ScriptableRenderContext, Camera> _sneakOnlyOwn;
+    readonly System.Collections.Generic.List<GameObject> _sneakCopies = new System.Collections.Generic.List<GameObject>();
+
+    /// <summary>End of the game during a sneak (its coroutine stopped): bubble hidden, copies removed, the villain hidden,
+    /// the top HUD back.</summary>
+    void StopSneak()
+    {
+        if (!_sneakOnStage) return;
+        _sneakOnStage = false;
+        _chimneyFocus = null;
+        if (_sneakOnlyOwn != null) UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= _sneakOnlyOwn;
+        _sneakOnlyOwn = null;
+        foreach (GameObject copy in _sneakCopies) if (copy != null) Destroy(copy);
+        _sneakCopies.Clear();
+        if (_santaWalker != null)
+        {
+            foreach (Renderer r in _santaWalker.GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = false;
+            ElfFloatLegs legs = _santaWalker.GetComponent<ElfFloatLegs>();
+            if (legs != null) legs.Weight = 0f;
+            _santaWalker.HideNow();
+        }
+        ShowSneakBubble("", null, 0f, Vector3.zero);
     }
 
     /// <summary>Position of screen i's camera (screen 1's when there is none).</summary>

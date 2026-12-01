@@ -540,7 +540,7 @@ public class ElfHud : MonoBehaviour
         Color cream = new Color32(0xFF, 0xEB, 0xC8, 255);
         // Main board (interior around the middle of the picture).
         _boardGifts = Text(_board.transform, "Gifts", 56f, TextAlignmentOptions.Center, cream);
-        PlaceIn(_boardGifts.rectTransform, new Vector2(0f, -0.005f * H), new Vector2(0.66f * W, 0.36f * H));
+        PlaceIn(_boardGifts.rectTransform, new Vector2(0f, 0.035f * H), new Vector2(0.66f * W, 0.36f * H));
         _boardGifts.lineSpacing = -20f;
         if (a != null && a.FontBlackOutline != null) _boardGifts.fontSharedMaterial = a.FontBlackOutline;
         // Hanging plank: icon + unfinished gifts.

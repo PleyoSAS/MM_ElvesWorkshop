@@ -108,6 +108,7 @@ public partial class ElfGame
         Sprite[] steps = ElfIcons.ToySteps();
         if (gift == null && steps.Length > 3) gift = steps[3];
         string text = ElfLoc.Get("SANTA_HELP");
+        PlaySfx(_sounds.SantaHelpVoice);
         for (float t = 0f; t < _santaIntroSpeech; t += Time.deltaTime)
         {
             for (int i = 0; i < _huds.Count; i++) _huds[i].SetSpeech(text, gift, Mathf.Clamp01(t / 0.45f), 0f, Vector2.zero);
@@ -218,6 +219,22 @@ public partial class ElfGame
         if (parent == null) return null;
         foreach (ElfSpline s in parent.GetComponentsInChildren<ElfSpline>(true)) if (s.name == "SantaLeavePath" && s.PointCount >= 2) return s;
         return null;
+    }
+
+    /// <summary>Seconds the decor Santa takes to walk out along his spline (0: none).</summary>
+    float _decorLeaveSeconds = -1f;
+    float DecorLeaveSeconds()
+    {
+        if (_decorLeaveSeconds >= 0f) return _decorLeaveSeconds;
+        if (_workshop == null) return 0f;
+        _decorLeaveSeconds = 0f;
+        foreach (Animator an in _workshop.GetComponentsInChildren<Animator>(true))
+        {
+            if (an.runtimeAnimatorController == null || an.runtimeAnimatorController.name != "SantaIdle") continue;
+            ElfSpline path = DecorLeavePath(an);
+            if (path != null) return _decorLeaveSeconds = path.Length() / (1.4f * Mathf.Max(0.2f, an.transform.lossyScale.y)) + 0.3f;
+        }
+        return 0f;
     }
 
     /// <summary>The decor Santa walks along his spline out of view (leave) or back to his place, with the walk of the
@@ -331,6 +348,7 @@ public partial class ElfGame
         Sprite[] steps = ElfIcons.ToySteps();
         if (gift == null && steps.Length > 3) gift = steps[3];
         string text = ElfLoc.Get("SANTA_THANKS");
+        PlaySfx(_sounds.SantaThanksVoice);
         for (float t = 0f; t < 6f; t += Time.deltaTime)
         {
             float appear = Mathf.Min(Mathf.Clamp01(t / 0.45f), Mathf.Clamp01((6f - t) / 0.35f));
