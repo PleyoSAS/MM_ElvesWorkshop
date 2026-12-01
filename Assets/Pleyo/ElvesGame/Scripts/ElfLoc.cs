@@ -16,7 +16,7 @@ public static class ElfLoc
         { "TUTO_JUMP", "Sautez !" }, { "TUTO_READY", "Prêt !" },
         { "TUTO_STEPS", "Chaque machine transforme le jouet" },
         { "TUTO_STEPS_SHORT", "Sautez quand le jouet passe" }, { "TUTO_DONT", "Ne le chargez pas !" },
-        { "GO", "C'est parti !" },
+        { "GO", "GO" },
         { "MALFUNCTION", "Machine détraquée !" },
         { "DARK_SANTA", "Le méchant arrive !" },
         { "SANTA", "Oh oh oh ! Cadeaux dorés !" },
