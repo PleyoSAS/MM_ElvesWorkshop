@@ -48,8 +48,10 @@ public class ElfStation
     public Transform Sleigh { get; private set; }
     public bool IsLoader => (Steps & ElfToy.LOAD) != 0;
     public ElfTeam Team;
-    /// <summary>Toy lane this machine owns (toy Kind) when its team has 2 machines; -1: every toy.</summary>
+    /// <summary>Toy lane this machine owns when its team has 2+ machines (a toy of Kind k is lane k % machines of the team, see OwnsKind); -1: every toy.</summary>
     public int Lane = -1;
+    /// <summary>Whether a toy of this Kind is this machine's own (every toy when it has no lane). Toys cycle through ElfToy.KINDS kinds so a team of 2 to 5 machines shares them evenly.</summary>
+    public bool OwnsKind(int kind) { return Lane < 0 || Team == null || kind % Mathf.Max(1, Team.Machines.Count) == Lane; }
     /// <summary>Lane given at build (index in the team when it has 2+ machines), restored when Chain goes off.</summary>
     public int BaseLane = -1;
     /// <summary>6 players on this machine's screen (6 one-player machines, ElfGame.UpdateChains): every machine of the
@@ -488,10 +490,10 @@ public class ElfStation
         if (Chain) return true;
         int needed = Steps & ~ElfToy.LOAD;
         if (needed != 0 && (toy.Done & needed) == needed) return false;
-        if (Lane < 0 || toy.Kind == Lane) return true;
+        if (OwnsKind(toy.Kind)) return true;
         if (byBot || Team == null) return false;
         foreach (ElfStation other in Team.Machines)
-            if (other != this && other.Lane == toy.Kind && other.HasActiveHuman()) return false;
+            if (other != this && other.Lane >= 0 && other.OwnsKind(toy.Kind) && other.HasActiveHuman()) return false;
         return true;
     }
 
@@ -519,7 +521,7 @@ public class ElfStation
     {
         _squash?.Tick(deltaTime);
         // No active player: the machine runs on its own, no character shown (absent elves are hidden, their "Jump to
-        // play" pill stays). With 2 machines on the step it only takes its own lane.
+        // play" pill stays). With 2+ machines on the step it only takes its own lane.
         if (playing && !HasActiveHuman())
         {
             int bit = 1 << Index;

@@ -138,6 +138,7 @@ public partial class ElfGame : MonoBehaviour
 
     void Start()
     {
+        InitTest();
         EnsureEventSystem();
         ReadScreens();
         if (_screens.Count == 1 && _screens[0].Value.Count >= 3) _screenWidth = SCREEN_WIDTH + 5f;
@@ -190,6 +191,7 @@ public partial class ElfGame : MonoBehaviour
         float dt = Time.deltaTime;
         float time = Time.time;
         UpdateDebugInputs(time);
+        UpdateTest(time);
         // Invisible close cross: a mouse click in the top right corner (100 x 100 px) of the window quits.
         if (Input.GetMouseButtonDown(0) && Input.mousePosition.x > Screen.width - 100f && Input.mousePosition.y > Screen.height - 100f) QuitGame();
 
@@ -518,8 +520,8 @@ public partial class ElfGame : MonoBehaviour
 
     #region Gameplay
     /// <summary>Toy spacing = 2 to 5 beats of the effective period (config BPM, slower when players bounce slower),
-    /// tighter as the match goes on, and tighter when the steps have 2 machines (one per player). Toys alternate between
-    /// the two carved models = the two lanes (one per machine of a 2-machine step).</summary>
+    /// tighter as the match goes on, and tighter when the steps have 2 machines (one per player). Toys cycle through ElfToy.KINDS
+    /// kinds = the lanes (one per machine of a step with several machines).</summary>
     void UpdateSpawn(float dt, float elapsed)
     {
         _spawnTimer -= dt;
@@ -532,7 +534,7 @@ public partial class ElfGame : MonoBehaviour
         _spawnTimer = Mathf.Max(1.4f, beats) * GetEffectivePeriod() * SpawnFactor() * Mathf.Lerp(1f, _malfunctionSpawnFactor, MalfunctionStrength) * RushFactor;
         _spawnTimer = Mathf.Max(_spawnTimer, MalfunctionMinGap()); // jerky belt: never two boxes too close to catch
         ElfToy toy = new ElfToy();
-        toy.Init(_world, _spawnX, _beltY, _spawned++ % 2);
+        toy.Init(_world, _spawnX, _beltY, _spawned++ % ElfToy.KINDS);
         toy.SetGhost(!_lineLive);
         if (_goldenRain) toy.MakeGolden(); // Santa at the belt: every new toy is golden too
         // Cartoon pop of the spawner and a burst of light where the box comes out.
@@ -577,7 +579,7 @@ public partial class ElfGame : MonoBehaviour
                 int screen = ScreenOf(toy.X);
                 if (team.Machines.Exists(m => ScreenOf(m.MachineX) == screen))
                     foreach (ElfStation machine in team.Machines)
-                        if (machine.Lane == toy.Kind && machine.Members.Count > 0)
+                        if (machine.Lane >= 0 && machine.OwnsKind(toy.Kind) && machine.Members.Count > 0)
                             owner = GetPlayerColor(machine.Members[0]);
             }
             break;
@@ -776,7 +778,7 @@ public partial class ElfGame : MonoBehaviour
         for (int s = 0; s < count; s++)
         {
             // One team per slot; each player of a team gets his own machine (Carve / Paint / Wrap machine or claw;
-            // lane 0, 1: each owns every other toy).
+            // lane i owns the toys of kind % machines == i).
             List<KeyValuePair<int, List<int>>> slots = layout[s];
             List<KeyValuePair<ElfTeam, List<int>>> machines = new List<KeyValuePair<ElfTeam, List<int>>>();
             for (int i = 0; i < slots.Count; i++)
@@ -838,7 +840,7 @@ public partial class ElfGame : MonoBehaviour
                 _stations.Add(station);
             }
         }
-        // Lane = owner of every other toy, only when the team has 2 machines (-1: the machine takes every toy).
+        // Lane = share of the toys (kind % machines), only when the team has 2+ machines (-1: the machine takes every toy).
         foreach (ElfTeam team in _teams)
             for (int i = 0; i < team.Machines.Count; i++) team.Machines[i].Lane = team.Machines[i].BaseLane = team.Machines.Count > 1 ? i : -1;
         UpdateChains();
@@ -1010,7 +1012,7 @@ public partial class ElfGame : MonoBehaviour
     bool UseRealDisplays()
     {
         if (Application.isEditor) return _editorDisplayPerScreen;
-        if (_forceTiledDisplays) return false;
+        if (_forceTiledDisplays || HasArg("-elfTiled")) return false;
         // Build: one window per configured display, like the template's MultiScreenManager. A screen whose display is not
         // plugged in is not shown (never tiled into another screen's window).
         int maxDisplay = 0;

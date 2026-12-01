@@ -15,7 +15,10 @@ public class ElfToy
     public Transform Root;
     public float X;
     public int Done;
+    /// <summary>Spawn rank modulo KINDS; the machine owning it is the one of lane Kind % machines (ElfStation.OwnsKind).</summary>
     public int Kind;
+    /// <summary>60 = lcm(1..5): teams of 1 to 5 machines get an even share of the toys.</summary>
+    public const int KINDS = 60;
     public bool Unfinished;
     public int HandledStations;
     /// <summary>Number of the toy (logs).</summary>
@@ -294,7 +297,7 @@ public class ElfToy
         Refresh();
     }
 
-    /// <summary>Colored ring under the toy: the player whose machine owns it at its next step (2 machines on that
+    /// <summary>Colored ring under the toy: the player whose machine owns it at its next step (2+ machines on that
     /// step); null hides it.</summary>
     public void SetOwner(Color? color)
     {
