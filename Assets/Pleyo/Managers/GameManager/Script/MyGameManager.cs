@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Game manager. Game states are driven by the template's hooks (GameLoading_*, GamePlaying_*, GameOver_*).
-/// Elves' Workshop: 10 s tutorial + 3 s countdown + 2 min of play, then ElfGame shows its results and quits.
+/// Elves' Workshop: tutorial card while waiting for a first jump, 3 s countdown + 2 min of play, then ElfGame shows its results and quits.
 /// </summary>
 public class MyGameManager : MMGameManager
 {
@@ -19,6 +19,10 @@ public class MyGameManager : MMGameManager
         GameDuration = game != null ? game.GetTotalGameDuration() : 133f;
         base.Start();
     }
+
+    /// <summary>Pleyo rule: the game starts as soon as ONE player is ready (his first jump); the others join during
+    /// the countdown. (The template otherwise waits for every player, or for its wait countdown.)</summary>
+    protected override bool ShouldWaitAllPlayerToStart() { return false; }
 
     protected override void GameOver_Start()
     {

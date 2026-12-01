@@ -220,6 +220,23 @@ public partial class ElfGame : MonoBehaviour
         }
         else
         {
+            if (!_startChecked)
+            {
+                _startChecked = true;
+                // Started by a player's first jump (the tutorial card was up during the wait): the countdown starts at
+                // once (Pleyo rule: one ready player starts the game, the others join during the countdown). The splash,
+                // the tutorial time and Santa's intro are skipped; the template's game time is shortened as much.
+                if (_lastJump.Count > 0)
+                {
+                    float skip = _splashSeconds + _tutorialSeconds + SantaIntroSeconds;
+                    _playTimer = skip;
+                    _waitShown = true; // no logo / iris opening again
+                    if (SantaIntroSeconds > 0f) SetBackgroundSantas(true);
+                    if (PleyoGameManagerTemplate.Instance != null) PleyoGameManagerTemplate.Instance.GameDuration = GetTotalGameDuration() - skip;
+                    Debug.Log($"ElfStart: game started by a jump, countdown now (real {Time.realtimeSinceStartup:0.000}s, {Time.realtimeSinceStartup - _firstJumpReal:0.000}s after the first jump; skipped {skip:0.0}s of intro)");
+                }
+                else Debug.Log($"ElfStart: game started without a jump (real {Time.realtimeSinceStartup:0.000}s): splash + tutorial");
+            }
             _playTimer += dt;
             // Splash: the logo over the scene, each camera gliding down from above (never backward: walls) to its view.
             splash = _playTimer < _splashSeconds ? _playTimer / _splashSeconds : -1f;
@@ -256,6 +273,7 @@ public partial class ElfGame : MonoBehaviour
             else if (_playTimer < _splashSeconds + _tutorialSeconds + SantaIntroSeconds) StartSantaIntro(); // 2-4 screens: Santa's word
             else if (_playTimer < introSeconds)
             {
+                if (!_countdownLogged) { _countdownLogged = true; Debug.Log($"ElfStart: countdown starts (real {Time.realtimeSinceStartup:0.000}s{(_firstJumpReal >= 0f ? $", {Time.realtimeSinceStartup - _firstJumpReal:0.000}s after the first jump" : "")})"); }
                 message = Mathf.CeilToInt(introSeconds - _playTimer).ToString();
                 CountdownTick(Mathf.CeilToInt(introSeconds - _playTimer));
                 // The line already runs: ghost toys, transformed on their own, playable at "Go!".
@@ -393,6 +411,8 @@ public partial class ElfGame : MonoBehaviour
     #region Input
     float _loadingTime, _waitTimer;
     bool _waitShown; // the wait for a first jump was shown (scene visible): no closed circle at the opening
+    bool _startChecked, _countdownLogged; // first frame of the game state "playing" handled / countdown start logged
+    float _firstJumpReal = -1f;
 
     void OnPlayerJump(int trampolineId)
     {
@@ -402,6 +422,11 @@ public partial class ElfGame : MonoBehaviour
         // Keyboard / touch don't go through the template's "jump to join": mark the player ready ourselves.
         if (state == EGameState.GAME_LOADING && MMGameManager.Instance != null && (_touchMode || _inputMethod <= 1 || Application.isEditor))
             MMGameManager.Instance.PlayerReady(PleyoMMSensors.TrampolineId_to_PlayerId(trampolineId));
+        if (_lastJump.Count == 0)
+        {
+            _firstJumpReal = Time.realtimeSinceStartup;
+            Debug.Log($"ElfStart: first jump {GetPlayerLetter(trampolineId)} (real {_firstJumpReal:0.000}s, state {state})");
+        }
         _lastJump[trampolineId] = Time.time;
         // Tutorial feedback: the player's tile bounces.
         for (int s = 0; s < _screens.Count && s < _huds.Count; s++)
