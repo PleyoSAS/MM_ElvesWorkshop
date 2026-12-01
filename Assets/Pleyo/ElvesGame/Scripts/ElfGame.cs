@@ -1013,10 +1013,11 @@ public partial class ElfGame : MonoBehaviour
     {
         if (Application.isEditor) return _editorDisplayPerScreen;
         if (_forceTiledDisplays || HasArg("-elfTiled")) return false;
-        // Build: one window per configured display, like the template's MultiScreenManager. A screen whose display is not
-        // plugged in is not shown (never tiled into another screen's window).
+        // Build: one window per display the configuration uses (PleyoConfigDisplays: UseMultiScreen + a player on it, like
+        // the template's MultiScreenManager). Without UseMultiScreen everything is tiled in the main window.
         int maxDisplay = 0;
-        for (int i = 0; i < _screens.Count; i++) maxDisplay = Mathf.Max(maxDisplay, _screens[i].Key);
+        for (int i = 0; i < _screens.Count; i++)
+            if (PleyoConfigDisplays.IsUsedDisplay(_screens[i].Key)) maxDisplay = Mathf.Max(maxDisplay, _screens[i].Key);
         return maxDisplay > 0;
     }
 
@@ -1032,6 +1033,8 @@ public partial class ElfGame : MonoBehaviour
         }
 
         bool real = UseRealDisplays();
+        // Only the displays with players in the config are activated (never a monitor or touch screen without a player).
+        if (real && !Application.isEditor) PleyoConfigDisplays.ActivateUsedDisplays("ElvesWorkshop");
         int count = _screens.Count;
         int columns = count <= 1 ? 1 : 2;
         int rows = count <= 2 ? 1 : 2;
@@ -1042,8 +1045,6 @@ public partial class ElfGame : MonoBehaviour
         for (int s = 0; s < count; s++)
         {
             int displayId = Application.isEditor ? s : _screens[s].Key;
-            if (real && displayId > 0 && displayId < Display.displays.Length && !Display.displays[displayId].active)
-                Display.displays[displayId].Activate();
 
             Rect rect = new Rect(0f, 0f, 1f, 1f);
             if (!real && count > 1)
