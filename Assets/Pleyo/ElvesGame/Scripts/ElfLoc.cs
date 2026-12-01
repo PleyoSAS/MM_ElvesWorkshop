@@ -84,9 +84,48 @@ public static class ElfLoc
         return _isFrench.Value;
     }
 
+    static readonly Dictionary<string, string> _cache = new Dictionary<string, string>();
+
+    /// <summary>TextID of each key in Localization_ElvesWorkshop.csv (the template loader only takes integer IDs):
+    /// FIRST_ID + index in this list (400 to 435). Append new keys at the end only.</summary>
+    public const int FIRST_ID = 400;
+    static readonly string[] Keys = { "TITLE", "JUMP_TO_PLAY", "TUTO_1", "TUTO_2", "TUTO_3", "TUTO_TRAP", "TUTO_JOIN", "TUTO_JUMP", "TUTO_READY", "TUTO_STEPS", "TUTO_STEPS_SHORT", "TUTO_DONT", "GO", "MALFUNCTION", "DARK_SANTA", "SANTA", "SWITCH", "RUSH", "SANTA_THANKS", "VILLAIN_SNEAK", "SANTA_HELP", "STEP_0", "STEP_1", "STEP_2", "STEP_3", "GIFTS", "UNFINISHED", "TEAMS", "SYNC_OK", "SYNC_KO", "MISSED", "TIME_UP", "RESULTS", "BEST_TEAM", "FUN", "ROBOT" };
+    static Dictionary<string, int> _ids;
+
+    public static int TextId(string key)
+    {
+        if (_ids == null) { _ids = new Dictionary<string, int>(); for (int i = 0; i < Keys.Length; i++) _ids[Keys[i]] = FIRST_ID + i; }
+        return _ids.TryGetValue(key, out int id) ? id : -1;
+    }
+
+    [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { _cache.Clear(); _isFrench = null; }
+
+    /// <summary>Text of a key: from the template localization (Localization_ElvesWorkshop.csv, integer TextID = TextId(key),
+    /// language of the config), else from the built-in tables above (same texts), else the key.</summary>
     public static string Get(string key)
     {
-        Dictionary<string, string> table = IsFrench() ? _fr : _en;
-        return table.TryGetValue(key, out string text) ? text : key;
+        if (_cache.TryGetValue(key, out string cached)) return cached;
+        string text = null;
+        try
+        {
+            if (PleyoLocalizationManager.Instance != null)
+            {
+                int id = TextId(key);
+                bool ok = false;
+                string loc = id >= 0 ? PleyoLocalizationManager.Instance.GetText(id, out ok) : null;
+                if (ok && !string.IsNullOrEmpty(loc)) text = loc;
+            }
+        }
+        catch (System.Exception e) { UnityEngine.Debug.LogWarning($"ElfLoc: template localization failed for {key}: {e.Message}"); }
+        bool fromCsv = text != null;
+        if (text == null)
+        {
+            Dictionary<string, string> table = IsFrench() ? _fr : _en;
+            text = table.TryGetValue(key, out string builtIn) ? builtIn : key;
+        }
+        _cache[key] = text;
+        UnityEngine.Debug.Log($"ElfLoc: {key} ({TextId(key)}) = \"{text}\" ({(fromCsv ? "Localization_ElvesWorkshop.csv" : "built-in")}, {(IsFrench() ? "FR" : "EN")})");
+        return text;
     }
 }
