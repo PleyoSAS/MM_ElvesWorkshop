@@ -402,6 +402,7 @@ public partial class ElfGame : MonoBehaviour
                 {
                     int playerId = PleyoMMSensors.TrampolineId_to_PlayerId(station.Members[m]);
                     manager.SetPlayerScore(playerId, station.MemberScore[m]);
+                    Debug.Log($"ElfScore: player {GetPlayerLetter(station.Members[m])} score {station.MemberScore[m]} rank {rank} present {_lastJump.ContainsKey(station.Members[m])} crown {station.Avatars[m].CrownOn} station {station.Name}");
                     manager.SetPlayerRanking(playerId, rank);
                 }
         }
@@ -636,16 +637,22 @@ public partial class ElfGame : MonoBehaviour
         }
     }
 
-    /// <summary>Crown on the elves of the team that processed the most toys (ties share it).</summary>
+    /// <summary>Crown on the real players present (they jumped at least once) with the best score of the game: each
+    /// player has one score, his own toys over all his stations (MemberScore moves with him at the role switch). Ties
+    /// between real players share it; robots, absent players and empty stations never get it.</summary>
     void UpdateCrowns()
     {
         int best = 0;
-        foreach (ElfTeam team in _teams) if (team.HasPlayers) best = Mathf.Max(best, team.Processed);
-        foreach (ElfTeam team in _teams)
-        {
-            bool on = best > 0 && team.HasPlayers && team.Processed == best;
-            foreach (ElfStation machine in team.Machines) machine.SetCrown(on);
-        }
+        foreach (ElfStation station in _stations)
+            for (int m = 0; m < station.Members.Count; m++)
+                if (_lastJump.ContainsKey(station.Members[m])) best = Mathf.Max(best, station.MemberScore[m]);
+        foreach (ElfStation station in _stations)
+            for (int m = 0; m < station.Avatars.Count; m++)
+            {
+                bool on = best > 0 && m < station.Members.Count && !station.Avatars[m].IsRobot
+                    && _lastJump.ContainsKey(station.Members[m]) && station.MemberScore[m] == best;
+                station.Avatars[m].SetCrown(on);
+            }
     }
 
     string[] _teamTexts;
