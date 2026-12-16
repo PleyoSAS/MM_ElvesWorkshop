@@ -1,7 +1,7 @@
 {
   "dependencies": {
     "com.pleyo.template": {
-      "version": "https://github.com/PleyoSAS/PleyoTemplate.git",
+      "version": "https://github.com/PleyoSAS/PleyoTemplate.git#main",
       "depth": 0,
       "source": "git",
       "dependencies": {
@@ -13,7 +13,7 @@
         "com.unity.inputsystem": "1.18.0",
         "com.unity.pipeline": "1.0.0"
       },
-      "hash": "2c6e7de9405b999c8ac824955dd15da3403fde54"
+      "hash": "bd6259bab7c041f9bb1048550f91c82e8433a130"
     },
     "com.unity.ai.navigation": {
       "version": "2.0.10",
